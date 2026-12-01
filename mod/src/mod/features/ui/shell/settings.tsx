@@ -213,7 +213,7 @@ function AppearanceScreen() {
 
 function FeaturesScreen() {
   return (
-    <div className="grid items-start gap-3 md:grid-cols-2">
+    <div className="grid items-start gap-3 min-[1000px]:grid-cols-2">
       <AutoBestQuality />
       <DiscordRPC />
       <FontChanger />

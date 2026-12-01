@@ -45,7 +45,7 @@ declare global {
       };
     };
     VERSION: string;
-    __getPlayerState: () => any;
+    __getPlayerState?: () => import("../mod/features/discord-RPC/settings").DiscordPlayerState;
   }
 }
 

@@ -76,10 +76,11 @@ function NowCard({ room }: { room: RoomSnapshot }) {
           </span>
         </div>
       )}
-      <div className="mt-2.5 flex items-center gap-2 text-[13px]" role="status">
+      <div className="mt-2.5 flex items-center gap-2 text-[13px]">
         <SyncDot tone={sync.tone} />
         <span className={sync.tone === "together" ? "text-brand" : "text-muted-foreground"}>{sync.text}</span>
       </div>
+      <div className="sr-only" role="status">{room.localPlaybackIssue ? sync.text : ""}</div>
     </div>
   );
 }

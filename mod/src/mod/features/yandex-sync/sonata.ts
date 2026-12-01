@@ -36,6 +36,17 @@ export type PlayerSnapshot = {
   index: number;
 };
 
+export type LocalMusicObservation = {
+  id: string;
+  title: string;
+  artist: string;
+  coverUri?: string;
+  positionMs: number;
+  durationMs: number;
+  observedAtMs: number;
+  rate: number;
+};
+
 /** Наши очереди отличаются от тех, что пользователь включил сам, по id контекста. */
 export const OUR_CONTEXT_PREFIX = "ymsync-room-";
 
@@ -91,13 +102,23 @@ export function isModCall() {
 
 function rootFiber(): any {
   // Скрипт мода выполняется раньше, чем появляется body.
-  const el = document.querySelector('section[data-test-id="PLAYERBAR_DESKTOP"]') ?? document.body?.firstElementChild;
-  if (!el) return null;
-  const key = Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
-  if (!key) return null;
-  let fiber = (el as any)[key];
-  while (fiber?.return) fiber = fiber.return;
-  return fiber;
+  const bar = document.querySelector('section[data-test-id="PLAYERBAR_DESKTOP"]');
+  // Next гидратирует сам document. На главной нет панели, а первый
+  // элемент body может принадлежать служебной разметке.
+  for (const [node, prefix] of [
+    [bar, "__reactFiber$"],
+    [document, "__reactContainer$"],
+    [document.body?.firstElementChild, "__reactFiber$"],
+  ] as const) {
+    if (!node) continue;
+    const key = Object.keys(node).find((k) => k.startsWith(prefix));
+    if (!key) continue;
+    let fiber = (node as any)[key];
+    if (!fiber) continue;
+    while (fiber.return) fiber = fiber.return;
+    return fiber.stateNode?.current ?? fiber;
+  }
+  return null;
 }
 
 function isFacade(value: any): boolean {
@@ -177,6 +198,67 @@ export function snapshot(): PlayerSnapshot | null {
     contextId: context?.meta?.id !== undefined ? String(context.meta.id) : null,
     index: state.queueState.index.value ?? 0,
   };
+}
+
+function sourceWithoutFragment(src: string): string {
+  const url = new URL(src);
+  url.hash = "";
+  return url.href;
+}
+
+/** Только подтверждённый локальный звук основного плеера, не состояние комнаты. */
+export function observeLocalMusic(): LocalMusicObservation | null {
+  try {
+    const p = player();
+    if (!p) return null;
+    const state = p.getState();
+    // У рекламы, клипов и трейлеров свои экземпляры playback.
+    if (p.playbackController.activePlayback?.value?.state !== state || state.playerState.status.value !== "playing") {
+      return null;
+    }
+
+    const entity = state.queueState.currentEntity.value?.entity;
+    const data = entity?.data;
+    const meta = data?.meta;
+    if (data?.loadEntityMeta || !["music", "vibeTrack", "downloadedMusic"].includes(data?.type)) return null;
+    if (meta?.type !== undefined && meta.type !== "music" && meta.type !== "track") return null;
+    if (meta?.isAvailable === false || typeof meta?.title !== "string") return null;
+    const title = meta.title.trim();
+    if (!title || title === "Промокод Upgrade") return null;
+    const id = typeof meta.id === "string" || typeof meta.id === "number" ? String(meta.id) : "";
+    if (!/^[1-9]\d*$/.test(id)) return null;
+    const artist = Array.isArray(meta.artists)
+      ? meta.artists.flatMap((entry: { name?: unknown } | null) =>
+        typeof entry?.name === "string" && entry.name.trim() ? [entry.name.trim()] : []).join(", ")
+      : "";
+    if (!artist) return null;
+
+    // Очередь может уже указывать на новый трек, пока звучит старый. Sonata
+    // присваивает src из mediaSourceData; часть #t= меняется при перемотке.
+    // Сравниваем локально и никогда не передаём эти URL в Discord.
+    const source = entity.mediaSourceData?.src;
+    const audio: HTMLAudioElement | undefined = state.currentMediaPlayer?.value?.currentAudioElement?.value;
+    if (!audio || audio.paused || audio.ended || audio.readyState < 2 || !source || !audio.currentSrc) return null;
+    if (sourceWithoutFragment(source) !== sourceWithoutFragment(audio.currentSrc)) return null;
+    const { currentTime, duration, playbackRate } = audio;
+    const observedAtMs = Date.now();
+    if (!Number.isFinite(currentTime) || currentTime < 0 || currentTime >= duration ||
+        !Number.isFinite(duration) || !Number.isFinite(playbackRate) || playbackRate <= 0) return null;
+
+    return {
+      id,
+      title: typeof meta.version === "string" && meta.version.trim() ? `${title} (${meta.version.trim()})` : title,
+      artist,
+      coverUri: typeof meta.coverUri === "string" ? meta.coverUri : undefined,
+      positionMs: currentTime * 1000,
+      durationMs: duration * 1000,
+      observedAtMs,
+      rate: playbackRate,
+    };
+  } catch {
+    // Фасад ещё создаётся или версия клиента поменяла форму состояния.
+    return null;
+  }
 }
 
 /** Треки текущей очереди плеера — то, что пользователь включил сам. */
