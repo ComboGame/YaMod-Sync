@@ -47,8 +47,8 @@ function isTransportFailure(code: unknown): boolean {
 function publicCover(value: string | undefined): string | undefined {
   if (!value) return undefined;
   try {
-    const cover = value.replaceAll("%%", "300x300");
-    const url = new URL(cover.startsWith("https://") ? cover : `https://${cover}`);
+    const cover = value.trim().replaceAll("%%", "300x300").replace(/^(?:https?:)?\/\//i, "");
+    const url = new URL(`https://${cover}`);
     if (!["avatars.yandex.net", "avatars.mds.yandex.net"].includes(url.hostname) ||
         url.username || url.password || url.port || url.search || url.hash) return undefined;
     return url.href;
@@ -65,8 +65,8 @@ function makeActivity(state: DiscordPlayerState | undefined): { activity: Activi
   const displayRate = rate >= 0.95 && rate <= 1.05 ? 1 : rate;
 
   const buttons: NonNullable<SetActivity["buttons"]> = [];
-  if (state.showTrackButton) buttons.push({ label: "🎵 Открыть трек", url: `https://music.yandex.ru/track/${id}` });
-  if (state.showModButton) buttons.push({ label: "💻 Яндекс Музыка Sync", url: "https://github.com/ComboGame/YaMod-Sync" });
+  if (state.showTrackButton) buttons.push({ label: "Открыть трек", url: `https://music.yandex.ru/track/${id}` });
+  if (state.showModButton) buttons.push({ label: "Яндекс Музыка Sync", url: "https://github.com/ComboGame/YaMod-Sync" });
   const fields: SetActivity = {
     type: 2,
     details: Array.from(title).slice(0, 128).join(""),

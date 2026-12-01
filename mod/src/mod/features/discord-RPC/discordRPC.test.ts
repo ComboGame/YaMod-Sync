@@ -3,7 +3,10 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 const source = "https://audio.example.invalid/track-1#t=0";
 const audio = { src: source, currentSrc: source, currentTime: 12, duration: 180, playbackRate: 1, readyState: 4, paused: false, ended: false };
 const track = {
-  data: { type: "vibeTrack", meta: { type: "music", id: "123", title: "Трек", artists: [{ name: "Автор" }] } },
+  data: { type: "vibeTrack", meta: {
+    type: "music", id: "123", title: "Трек", artists: [{ name: "Автор" }],
+    coverUri: "", albums: [{ coverUri: "avatars.yandex.net/get-music-content/123/album/%%" }],
+  } },
   mediaSourceData: { src: source },
 };
 const state = {
@@ -60,6 +63,17 @@ test("reports local Wave audio and timing without a rendered player bar", () => 
     enabled: true, showTrackButton: true, showModButton: true, statusDisplay: "app",
     data: { id: "123", title: "Трек", artist: "Автор", positionMs: 12000, durationMs: 180000 },
   });
+});
+
+test("falls back to the album cover and prefers the track cover when present", () => {
+  expect(windowFixture.__getPlayerState().data).toMatchObject({ coverUri: track.data.meta.albums[0]!.coverUri });
+  const uri = "avatars.yandex.net/get-music-content/123/track/%%";
+  track.data.meta.coverUri = uri;
+  try {
+    expect(windowFixture.__getPlayerState().data).toMatchObject({ coverUri: uri });
+  } finally {
+    track.data.meta.coverUri = "";
+  }
 });
 
 test("excludes paused and loading playback and an active promotional player", () => {

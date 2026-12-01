@@ -6,7 +6,7 @@
 # «Run workflow» on the Actions page builds the installer without a release, as
 # a downloadable artifact.
 #
-# The patcher downloads the current stable Yandex Music for Windows, patches it,
+# The patcher downloads the pinned Yandex Music build for Windows, patches it,
 # builds ymsync-bridge from crates/bridge and packs an NSIS installer — all of
 # which needs Windows (MSVC for the bridge, the Windows build of the app).
 

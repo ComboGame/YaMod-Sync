@@ -7,14 +7,14 @@ const _7z = require("7zip-min");
 import { $ } from "bun";
 import { build as esbuild } from "esbuild";
 
-import { downloadBuild } from "./api";
+import { downloadBuild, verifyCachedBuild } from "./api";
 import type { AppBuild } from "~/types/AppBuild";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const __projectRoot = path.resolve(__dirname, "..", "..");
 
-/** Версия Electron, на которой собрана сама Яндекс Музыка 5.12x. */
+/** Версия Electron, на которой собрана Яндекс Музыка 5.113.2. */
 const ELECTRON_VERSION = "38.2.2";
 
 const MOD_PRODUCT_NAME = "Яндекс Музыка Sync";
@@ -79,20 +79,20 @@ export async function processBuild(build: AppBuild, options: ProcessOptions) {
 
   const log = (message: string) => console.log(message);
 
+  log(`[1] Сборка Яндекс Музыки ${build.version}`);
+  if (await verifyCachedBuild(build, buildBinaryPath)) {
+    log(`✔️   Уже скачана, SHA-512 проверен`);
+  } else {
+    fs.mkdirSync(buildDir, { recursive: true });
+    await downloadBuild(build, buildBinaryPath);
+    log(`✔️   Скачана, SHA-512 проверен`);
+  }
+
   // Скачанный установщик (~100 МБ) переживает пересборку, остальное собирается заново.
   for (const dir of [tempDir, buildSourceDir, buildModdedDir]) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
   fs.mkdirSync(extractDir, { recursive: true });
-
-  log(`[1] Сборка Яндекс Музыки ${build.version}`);
-  if (fs.existsSync(buildBinaryPath) && fs.statSync(buildBinaryPath).size === build.size) {
-    log(`✔️   Уже скачана`);
-  } else {
-    const downloaded = await downloadBuild(build, buildBinaryPath);
-    if (downloaded.isErr()) throw new Error(`не удалось скачать сборку: ${downloaded.error}`);
-    log(`✔️   Скачана`);
-  }
 
   log(`[2] Распаковка`);
   await unpack(buildBinaryPath, extractDir);
@@ -117,6 +117,9 @@ export async function processBuild(build: AppBuild, options: ProcessOptions) {
   // package.json: своё имя и appId, чтобы мод ставился рядом с обычной Яндекс
   // Музыкой и держал отдельный профиль, и настройки упаковки.
   const packageJson = JSON.parse(fs.readFileSync(files.packageJson, "utf8"));
+  if (packageJson.version !== build.version) {
+    throw new Error(`ожидалась Яндекс Музыка ${build.version}, в app.asar указана версия ${packageJson.version}`);
+  }
   packageJson.name = "YandexMusicSync";
   packageJson.productName = MOD_PRODUCT_NAME;
   packageJson.description = "Яндекс Музыка с совместным прослушиванием YandexSync";
