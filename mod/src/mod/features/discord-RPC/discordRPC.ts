@@ -1,57 +1,28 @@
-import { getTrackMeta, getProgress, isPlaying } from "~/mod/features/utils/player";
+import { observeLocalMusic } from "../yandex-sync/sonata";
+import { DISCORD_SETTINGS, statusDisplay } from "./settings";
+import type { DiscordPlayerState } from "./settings";
 
-let isRpcEnabled = true;
-let showModButton = true;
-
-// Функция для получения состояния плеера из окна приложения. Её вызывает main процесс - src\mod\main.js
-window.__getPlayerState = () => {
-  const trackMetaRequest = getTrackMeta();
-  const playbackRequest = getProgress();
-  const isPlayingRequest = isPlaying();
-
-  if (trackMetaRequest.isErr()) {
-    if (trackMetaRequest.error !== "upgrade_promocode") {
-    }
-    return {
-      enabled: isRpcEnabled,
-      showModButton: showModButton,
-      data: null,
-    };
-  }
-
-  if (playbackRequest.isErr()) {
-    return {
-      enabled: isRpcEnabled,
-      showModButton: showModButton,
-      data: null,
-    };
-  }
-
-  if (isPlayingRequest.isErr()) {
-    return {
-      enabled: isRpcEnabled,
-      showModButton: showModButton,
-      data: null,
-    };
-  }
-
-  return {
-    enabled: isRpcEnabled,
-    showModButton: showModButton,
-    data: {
-      trackMeta: trackMetaRequest.value,
-      playback: playbackRequest.value,
-      isPlaying: isPlayingRequest.value,
-    },
-  };
-};
-
-window.yandexMusicMod.onStorageChanged((key: string, value: any) => {
-  if (key === "discordRPC/enabled" && value !== isRpcEnabled) isRpcEnabled = value;
-  if (key === "discordRPC/showModButton" && value !== showModButton) showModButton = value;
+const settings = new Map<string, unknown>();
+let initialized = false;
+window.yandexMusicMod.onStorageChanged((key: string, value: unknown) => {
+  if (Object.values(DISCORD_SETTINGS).includes(key)) settings.set(key, value);
 });
 
-(async () => {
-  isRpcEnabled = (await window.yandexMusicMod.getStorageValue("discordRPC/enabled")) === false ? false : true;
-  showModButton = (await window.yandexMusicMod.getStorageValue("discordRPC/showModButton")) === false ? false : true;
-})();
+void Promise.all(Object.values(DISCORD_SETTINGS).map(async (key) => {
+  const value: unknown = await window.yandexMusicMod.getStorageValue(key);
+  // Событие со свежим значением могло прийти раньше ответа на чтение.
+  if (!settings.has(key)) settings.set(key, value);
+})).then(() => { initialized = true; }).catch(() => {
+  // Без загруженных настроек не публикуем: пользователь мог отключить статус.
+});
+
+window.__getPlayerState = (): DiscordPlayerState => {
+  const enabled = initialized && settings.get(DISCORD_SETTINGS.enabled) !== false;
+  return {
+    enabled,
+    showTrackButton: settings.get(DISCORD_SETTINGS.showTrackButton) !== false,
+    showModButton: settings.get(DISCORD_SETTINGS.showModButton) !== false,
+    statusDisplay: statusDisplay(settings.get(DISCORD_SETTINGS.statusDisplay)),
+    data: enabled ? observeLocalMusic() : null,
+  };
+};

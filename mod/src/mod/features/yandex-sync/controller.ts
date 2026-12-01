@@ -18,6 +18,7 @@
 // не выполняются — иначе оно тут же вернуло бы плеер назад.
 import * as sonata from "./sonata";
 import type { TrackRef } from "./sonata";
+import { RoomPlaybackLoads, roomPlaybackIssue, type RoomPlaybackIssue } from "./room-playback";
 import { getTracksInfo } from "~/mod/features/utils/yandex-api";
 import { onYandexApiRequest } from "~/mod/features/utils";
 import { toast } from "sonner";
@@ -85,6 +86,8 @@ export type RoomSnapshot = {
   local_track: string | null;
   /** Свежи ли отчёты плеера; если нет — playing лишь догадка. */
   local_live: boolean;
+  /** Причина тишины здесь, известная только плееру этого окна. */
+  localPlaybackIssue?: RoomPlaybackIssue | null;
   latency: Latency;
   /** Вы админ комнаты. */
   admin: boolean;
@@ -218,6 +221,7 @@ export async function connect(config: SyncConfig) {
     setState({ error: "мост YandexSync недоступен в этом окне" });
     return;
   }
+  roomLoads.reset();
   setState({
     session: "connecting",
     error: null,
@@ -234,6 +238,7 @@ export async function connect(config: SyncConfig) {
 }
 
 export async function disconnect() {
+  roomLoads.reset();
   await sync?.stop();
   stopReporting();
   void sonata.setRate(1);
@@ -268,14 +273,30 @@ function serial(task: () => Promise<void>) {
   chain = chain.then(task).catch((error) => console.warn("[YandexSync] плеер не выполнил указание", error));
 }
 
-/** Номер последней загрузки: более старые, если ещё не закончились, тихо отменяются. */
-let loadSeq = 0;
+const roomLoads = new RoomPlaybackLoads();
+
+function localRoomPlayback() {
+  const playerState = sonata.player()?.getState();
+  if (!playerState) return null;
+  const entity = playerState.queueState?.currentEntity?.value?.entity?.data;
+  const meta = entity?.meta;
+  const contextId = playerState.currentContext?.value?.data?.meta?.id;
+  return {
+    roomQueue: typeof contextId === "string" && contextId.startsWith(sonata.OUR_CONTEXT_PREFIX),
+    trackId: meta?.id == null ? null : String(meta.id),
+    status: String(playerState.playerState?.status?.value ?? ""),
+    // В 5.123.4 Sonata читает meta.available для загруженной музыки.
+    // Незаполненное поле, реклама и сущности другого типа — не отказ.
+    available: entity?.type === "music" || entity?.type === "vibeTrack" ? meta?.available : undefined,
+  };
+}
 
 async function handleOp(message: any) {
   switch (message.op) {
     case "load": {
-      const seq = ++loadSeq;
-      serial(() => load(message.track as TrackRef, seq));
+      const track = message.track as TrackRef;
+      const seq = roomLoads.start(track.track_id, performance.now());
+      serial(() => load(track, seq));
       return;
     }
     case "rate":
@@ -308,7 +329,7 @@ async function handleOp(message: any) {
 async function load(track: TrackRef, seq: number) {
   // Пока эта загрузка ждала своей очереди, ядро попросило другой трек: мост об
   // этой уже забыл, отвечать не нужно.
-  const stale = () => seq !== loadSeq;
+  const stale = () => roomLoads.isStale(seq);
   if (stale()) {
     stats.superseded++;
     return;
@@ -382,12 +403,16 @@ async function load(track: TrackRef, seq: number) {
     if (!on) {
       // Не «ok»: иначе комната стартовала бы, а у вас играл бы прежний трек.
       // Ядро попробует ещё раз.
+      roomLoads.finish(seq, false);
       sync?.reportLoaded({ track_id: track.track_id, ok: false, error: "плеер Яндекс Музыки не переключился на трек" });
       return;
     }
     announcedForeign = null;
+    roomLoads.finish(seq, true);
     sync?.reportLoaded({ track_id: track.track_id, ok: true });
   } catch (error) {
+    if (stale()) return;
+    roomLoads.finish(seq, false);
     sync?.reportLoaded({
       track_id: track.track_id,
       ok: false,
@@ -612,7 +637,7 @@ export function canStartWave(room: RoomSnapshot | null): boolean {
   return room?.has_plus !== false;
 }
 
-export const NEEDS_PLUS_TEXT = "Без Плюса волну не включить: её включает участник с подпиской, а вы слушаете вместе со всеми";
+export const NEEDS_PLUS_TEXT = "Волну включает участник с Плюсом. Вы услышите треки, доступные вашему аккаунту.";
 
 /** Действия, которые меняют очередь или режим волны, — не для гостя чужой волны. */
 const OWNER_ONLY = new Set(["playContext", "setEntityByIndex", "injectNext", "injectLast", "inject"]);
@@ -789,11 +814,16 @@ void sync?.state?.().then(async ({ status, room }) => {
 
 sync?.onEvent((message: any) => {
   switch (message.t) {
-    case "status":
+    case "status": {
+      if (message.state !== "connected" && message.state !== state.session) roomLoads.reset();
       setState({
         session: message.state,
         error: message.error ?? (message.state === "connected" ? null : state.error),
-        room: message.state === "connected" ? state.room : message.state === "stopped" ? null : state.room,
+        room: message.state === "stopped"
+          ? null
+          : state.room && message.state !== "connected"
+            ? { ...state.room, localPlaybackIssue: null }
+            : state.room,
       });
       if (message.state === "stopped") {
         stopReporting();
@@ -804,18 +834,32 @@ sync?.onEvent((message: any) => {
         startReporting();
       }
       break;
+    }
     case "queue":
       roomQueue = { revision: Number(message.revision), tracks: (message.tracks ?? []) as TrackRef[] };
       if (state.room) setState({ room: { ...state.room, queue: roomQueue.tracks } });
       onRoomQueue();
       break;
-    case "snapshot":
-      setState({ room: { ...(message.snapshot as RoomSnapshot), queue: roomQueue.tracks } });
+    case "snapshot": {
+      const room = message.snapshot as RoomSnapshot;
+      const trackId = room.track?.track_id ?? null;
+      const local = trackId && state.session === "connected" ? localRoomPlayback() : null;
+      const playing = !!local?.roomQueue && local.trackId === trackId && local.status === "playing";
+      if (playing || trackId !== (state.room?.track?.track_id ?? null)) roomLoads.observe(trackId, playing);
+      const localPlaybackIssue =
+        trackId && state.session === "connected"
+          ? roomPlaybackIssue(trackId, local, roomLoads.failure(trackId, performance.now()))
+          : null;
+      setState({
+        room: { ...room, queue: roomQueue.tracks, localPlaybackIssue },
+      });
       break;
+    }
     case "player":
       void handleOp(message).catch((error: unknown) => console.warn("[YandexSync] команда плееру не выполнилась", error));
       break;
     case "bridge_exit":
+      roomLoads.reset();
       stopReporting();
       void sonata.setRate(1);
       roomQueue = { revision: -1, tracks: [] };

@@ -7,8 +7,9 @@
 Яндекс Музыка Sync: официальный десктопный клиент Яндекс Музыки для Windows,
 пропатченный при сборке, со встроенным совместным прослушиванием. Участники
 заходят в «комнату» на сервере `ymsync-relay` и слушают одно и то же с одной
-позиции, каждый со своего аккаунта с Плюсом. Мод не открывает платное и не
-скачивает треки.
+позиции, каждый со своего аккаунта. Без Плюса можно войти в комнату и слушать
+доступные аккаунту треки, но не запускать «Мою волну». Мод не открывает платное
+и не скачивает треки.
 
 ## Структура
 
@@ -69,7 +70,8 @@ node_modules/electron/dist/electron.exe .versions/<v>/mod --remote-debugging-por
 - Установщик: `mod/.versions/<v>/mod/dist/YandexMusicSync-Setup-<v>.exe`.
 - Мост патчер собирает из `../crates/bridge` (`YMSYNC_REPO` — другой путь, `YMSYNC_BRIDGE` — готовый exe).
 - Без доступа к GitHub-релизам: `ELECTRON_MIRROR`, `ELECTRON_BUILDER_BINARIES_MIRROR` (npmmirror).
-- Линта, тестов и проверки типов для TS нет. TypeScript только в peerDependencies, а `bunx tsc` тянет
+- Тесты Windows-мода — `bun test` из `mod`. Отдельной команды линта и проверки типов нет.
+  TypeScript только в peerDependencies, а `bunx tsc` тянет
   последнюю версию, где `baseUrl` из `tsconfig.json` уже удалён; `include: ./**/*` захватывает и `.versions`.
   Проверять свои файлы — временным tsconfig (extends `mod/tsconfig.json`, узкий `include`, `typeRoots`
   на `mod/node_modules/@types`) и TypeScript 5: `npx -y -p typescript@5.9.3 tsc -p <temp>.json`
@@ -327,8 +329,9 @@ Android (`android/`, `crates/android/`; план — `docs/superpowers/plans/202
 - Фидбек волны от остальных участников не идёт (решение: только владелец волны); их дизлайк = пропуск.
 - Убрать трек из очереди комнаты нельзя (нет команды в протоколе).
 - В сборке остаётся отладочный `window.__yandexSync` (+ `stats`, `player`).
-- Discord RPC опрашивает окно `executeJavaScript` 2 раза/с и читает `PLAYERBAR_DESKTOP` (на главной её нет —
-  тогда статус пустой); ip-checker ходит на `http://ip-api.com`.
+- Discord RPC читает фактический трек из Sonata, а не из нижней панели. Настройки управляют обеими
+  кнопками статуса и короткой подписью в Discord; подключение идёт к Discord Desktop. ip-checker ходит
+  на `http://ip-api.com`.
 - «Ссылка на Мою коллекцию» без предупреждения делает коллекцию публичной.
 - sonner вставляет свои стили в `document.head` (селекторы `[data-sonner-*]` и `--toast-*` на `<html>`).
 - Меню профиля — iframe Яндекс ID с чужого домена: тема его не меняет.

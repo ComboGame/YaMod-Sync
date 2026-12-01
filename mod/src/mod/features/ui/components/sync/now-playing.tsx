@@ -24,6 +24,8 @@ export function coverUrl(uri: string | undefined, size: number) {
 export function syncState(room: RoomSnapshot): { tone: "together" | "catching" | "idle"; text: string } {
   const drift = room.drift_ms;
   if (!room.track) return { tone: "idle", text: "В комнате тихо" };
+  if (room.localPlaybackIssue === "unavailable") return { tone: "idle", text: "Трек недоступен для вашего аккаунта" };
+  if (room.localPlaybackIssue === "load-failed") return { tone: "catching", text: "Не удалось загрузить трек на этом устройстве" };
   if (room.waiting) return { tone: "idle", text: "Ждём, пока трек загрузится у всех" };
   if (room.room_playing === null) return { tone: "catching", text: "Узнаю, что играет в комнате" };
   if (!room.room_playing) return { tone: "idle", text: "Пауза у всех" };
@@ -85,6 +87,7 @@ export function NowPlaying({ room }: { room: RoomSnapshot }) {
             <SyncDot tone={sync.tone} />
             <span className={cn(sync.tone === "together" ? "text-brand" : "text-muted-foreground")}>{sync.text}</span>
           </div>
+          <div className="sr-only" role="status">{room.localPlaybackIssue ? sync.text : ""}</div>
         </div>
       </div>
 
