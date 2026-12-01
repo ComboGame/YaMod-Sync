@@ -40,6 +40,10 @@ deploy/, Dockerfile, docker-compose.yml, docs/server.md   развёртыван
 .github/workflows/android-release.yml  APK, релиз android-v<versionName> (только push в main, не «latest»)
 ```
 
+Обычные изменения отправляем в `main`, Android-only — в `android-app`.
+Пуш в `android-app` не запускает сборки; APK собирается автоматически только при изменениях
+Android-файлов в `main`. Windows-установщик автоматически публикуется из `main` для новой версии в `mod/VERSION`.
+
 ## Команды
 
 ```bash

@@ -1,8 +1,8 @@
 # Builds the YandexMusicSync installer and publishes it as a GitHub release.
 #
-# The version is mod/VERSION. A push that touches the mod or the Rust crates
-# builds the installer; if there is no release `mod-v<VERSION>` yet, it is
-# published and the tag is created on that commit. Bumping VERSION is how a new
+# The version is mod/VERSION. A push to main that touches the desktop mod or
+# its Rust dependencies builds the installer. If there is no release `mod-v<VERSION>`
+# yet, the release and tag are created on that commit. Bumping VERSION is how a new
 # release is made. A pushed tag `mod-vX.Y.Z` does the same for an exact commit.
 # «Run workflow» on the Actions page builds the installer without a release, as
 # a downloadable artifact.
@@ -15,11 +15,14 @@ name: release
 
 on:
   push:
-    branches: ["**"]
+    branches: ["main"]
     tags: ["mod-v*"]
     paths:
       - "mod/**"
-      - "crates/**"
+      - "crates/bridge/**"
+      - "crates/core/**"
+      - "crates/proto/**"
+      - "crates/relay/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "release-notes/mod.md"
