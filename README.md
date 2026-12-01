@@ -105,10 +105,10 @@ docker compose up -d --build
 ```powershell
 cd mod
 bun install
-bun run start      # скачать актуальную Яндекс Музыку, пропатчить, собрать мост и установщик
+bun run start      # скачать Яндекс Музыку 5.113.2, пропатчить, собрать мост и установщик
 ```
 
-Установщик появится в `mod/.versions/<версия>/mod/dist/YandexMusicSync-Setup-<версия>.exe`.
+Установщик появится в `mod/.versions/5.113.2/mod/dist/YandexMusicSync-Setup-5.113.2.exe`.
 
 Для разработки:
 

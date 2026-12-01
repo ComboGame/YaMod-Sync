@@ -249,7 +249,8 @@ export function observeLocalMusic(): LocalMusicObservation | null {
       id,
       title: typeof meta.version === "string" && meta.version.trim() ? `${title} (${meta.version.trim()})` : title,
       artist,
-      coverUri: typeof meta.coverUri === "string" ? meta.coverUri : undefined,
+      coverUri: [meta.coverUri, meta.albums?.[0]?.coverUri]
+        .find((uri): uri is string => typeof uri === "string" && uri.trim().length > 0),
       positionMs: currentTime * 1000,
       durationMs: duration * 1000,
       observedAtMs,

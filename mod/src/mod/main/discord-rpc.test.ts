@@ -1,5 +1,5 @@
 import { expect, mock, test } from "bun:test";
-import { Client, CUSTOM_RPC_ERROR_CODE, RPC_ERROR_CODE } from "@xhayper/discord-rpc";
+import { Client, ClientUser, CUSTOM_RPC_ERROR_CODE, RPC_ERROR_CODE } from "@xhayper/discord-rpc";
 import type { SetActivity } from "@xhayper/discord-rpc";
 import type { DiscordPlayerState } from "../features/discord-RPC/settings";
 
@@ -102,6 +102,35 @@ test("corrects timestamps on a seek and republishes live setting changes with no
   await run(500);
   expect(client.sent[3]).toMatchObject({ statusDisplayType: 1 });
   expect(client.sent[3]?.buttons).toBeUndefined();
+});
+
+test("serializes a public cover and each enabled button into SET_ACTIVITY", async () => {
+  const client = new FakeClient();
+  const requests: unknown[] = [];
+  const user = new ClientUser({ request: async (command: string, args: unknown) => {
+    requests.push({ command, args });
+    return { data: null };
+  } } as Client, { id: "1", username: "local-test" } as ConstructorParameters<typeof ClientUser>[1]);
+  client.user.setActivity = async (activity) => { await user.setActivity(activity); };
+  const { state, run } = fixture(() => client, false);
+  await flush();
+
+  state.enabled = true;
+  state.data!.coverUri = "http://avatars.mds.yandex.net/get-music-content/123/cover/%%";
+  await run(500);
+  expect(requests[0]).toMatchObject({ command: "SET_ACTIVITY", args: { activity: {
+    assets: { large_image: "https://avatars.mds.yandex.net/get-music-content/123/cover/300x300" },
+    buttons: [
+      { label: "Открыть трек", url: "https://music.yandex.ru/track/123" },
+      { label: "Яндекс Музыка Sync", url: "https://github.com/ComboGame/YaMod-Sync" },
+    ],
+  } } });
+
+  state.showModButton = false;
+  await run(500);
+  expect(requests[1]).toMatchObject({ args: { activity: {
+    buttons: [{ label: "Открыть трек", url: "https://music.yandex.ru/track/123" }],
+  } } });
 });
 
 test("clears once on pause and once on opt-out after participation resumes", async () => {
