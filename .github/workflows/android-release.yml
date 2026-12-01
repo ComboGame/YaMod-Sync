@@ -1,7 +1,7 @@
 # Builds the Android app and publishes it as a GitHub release.
 #
 # The version is android/version.properties (versionName). A push to main that
-# touches the app or the Rust crates builds the APK; if there is no release
+# touches Android-specific files builds the APK; if there is no release
 # `android-v<versionName>` yet, it is published and the tag is created on that
 # commit — bumping versionName (and versionCode) is how a new release is made.
 # «Run workflow» on the Actions page builds the APK without a release.
@@ -17,11 +17,8 @@ on:
     branches: ["main"]
     paths:
       - "android/**"
-      - "crates/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
+      - "crates/android/**"
       - "release-notes/android.md"
-      - ".github/workflows/android-release.yml"
   workflow_dispatch:
 
 permissions:
