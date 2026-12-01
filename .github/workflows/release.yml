@@ -1,9 +1,8 @@
 # Builds the YandexMusicSync installer and publishes it as a GitHub release.
 #
-# The version is mod/VERSION. A push to main that touches the desktop mod or
-# its Rust dependencies builds the installer. If there is no release `mod-v<VERSION>`
-# yet, the release and tag are created on that commit. Bumping VERSION is how a new
-# release is made. A pushed tag `mod-vX.Y.Z` does the same for an exact commit.
+# A push to main with new Windows build inputs uses the next patch version
+# after the highest stable mod-v* tag. A pushed mod-vX.Y.Z tag uses that exact
+# version. The runner sets mod/VERSION before packaging in either case.
 # «Run workflow» on the Actions page builds the installer without a release, as
 # a downloadable artifact.
 #
@@ -18,16 +17,27 @@ on:
     branches: ["main"]
     tags: ["mod-v*"]
     paths:
-      - "mod/**"
+      - "mod/src/**"
+      - "mod/branding/**"
+      - "mod/package.json"
+      - "mod/bun.lockb"
+      - "mod/tsconfig.json"
+      - "mod/vite.config.ts"
       - "crates/bridge/**"
       - "crates/core/**"
       - "crates/proto/**"
       - "crates/relay/**"
+      - "!crates/bridge/tests/**"
+      - "!crates/core/tests/**"
+      - "!crates/proto/tests/**"
+      - "!crates/relay/tests/**"
       - "Cargo.toml"
       - "Cargo.lock"
-      - "release-notes/mod.md"
-      - ".github/workflows/release.yml"
   workflow_dispatch:
+
+concurrency:
+  group: windows-release
+  queue: max
 
 permissions:
   contents: write
@@ -35,22 +45,48 @@ permissions:
 jobs:
   installer:
     runs-on: windows-latest
+    env:
+      RELEASE_CHANGES: release-changes.md
+      PUBLISHED_WINDOWS_TAGS: published-windows-tags.txt
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Plan Windows release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          touch "$PUBLISHED_WINDOWS_TAGS"
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+              --jq '.[] | select(.draft == false and .prerelease == false) | select(([.assets[].name] | any(. == "SHA256SUMS.txt")) and ([.assets[].name] | any(startswith("YandexMusicSync-Setup-") and endswith(".exe")))) | .tag_name' \
+              > "$PUBLISHED_WINDOWS_TAGS"
+          fi
+          node .github/scripts/windows-release.mjs
+
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.plan.outputs.build == 'true'
       - uses: Swatinem/rust-cache@v2
+        if: steps.plan.outputs.build == 'true'
       - uses: oven-sh/setup-bun@v2
+        if: steps.plan.outputs.build == 'true'
         with:
           # The version that wrote mod/bun.lockb.
           bun-version: 1.1.27
 
       - name: Bridge tests
+        if: steps.plan.outputs.build == 'true'
         run: cargo test --locked -p ymsync-bridge
 
       - name: Dependencies
+        if: steps.plan.outputs.build == 'true'
         working-directory: mod
         env:
           # electron-builder fetches its own Electron; the npm one is only for
@@ -59,11 +95,13 @@ jobs:
         run: bun install
 
       - name: Patch and package
+        if: steps.plan.outputs.build == 'true'
         working-directory: mod
         run: bun run start
 
       - id: built
         name: Locate the installer
+        if: steps.plan.outputs.build == 'true'
         run: |
           installer=$(ls mod/.versions/*/mod/dist/YandexMusicSync-Setup-*.exe | head -1)
           [ -f "$installer" ] || { echo "::error::no installer"; exit 1; }
@@ -75,28 +113,47 @@ jobs:
           echo "Яндекс Музыка $app_version"; cat dist/SHA256SUMS.txt
 
       - uses: actions/upload-artifact@v4
+        if: steps.plan.outputs.build == 'true'
         with:
-          name: yandex-music-sync-${{ steps.built.outputs.app_version }}
+          name: yandex-music-sync-${{ steps.plan.outputs.version }}
           path: dist/*
           if-no-files-found: error
 
       - name: Release
-        if: github.event_name == 'push'
+        if: steps.plan.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           APP_VERSION: ${{ steps.built.outputs.app_version }}
+          MOD_VERSION: ${{ steps.plan.outputs.version }}
+          TAG: ${{ steps.plan.outputs.tag }}
         run: |
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            tag="$GITHUB_REF_NAME"
-          else
-            tag="mod-v$(tr -d '[:space:]' < mod/VERSION)"
+          # A manually pushed tag can race with the version chosen at the start
+          # of the build. Never publish an installer for a different commit.
+          ref="refs/tags/$TAG"
+          if [ "$GITHUB_REF_TYPE" = "branch" ]; then
+            git push origin "$GITHUB_SHA:$ref" || echo "Checking the tag already on GitHub."
           fi
-          if gh release view "$tag" > /dev/null 2>&1; then
-            echo "Релиз $tag уже есть — новый не создаю. Поднимите mod/VERSION для нового релиза."
+          remote_refs=$(git ls-remote --exit-code origin "$ref" "$ref^{}")
+          target=$(awk -v ref="$ref" '$2 == ref {direct=$1} $2 == ref"^{}" {peeled=$1} END {print (peeled ? peeled : direct)}' <<< "$remote_refs")
+          if [ "$target" != "$(git rev-parse HEAD)" ]; then
+            echo "::error::Тег $TAG указывает на другой коммит. Релиз не опубликован."
+            exit 1
+          fi
+          if state=$(gh release view "$TAG" --json isDraft,assets \
+            --jq 'if .isDraft then "draft" elif ([.assets[].name] | any(. == "SHA256SUMS.txt")) and ([.assets[].name] | any(startswith("YandexMusicSync-Setup-") and endswith(".exe"))) then "published" else "incomplete" end'); then
+            if [ "$state" != "published" ]; then
+              echo "::error::У релиза $TAG есть черновик или не хватает файлов. Проверьте релиз на GitHub перед повторным запуском."
+              exit 1
+            fi
+            echo "Релиз $TAG уже есть — новый не создаю."
             exit 0
           fi
-          mod_version="${tag#mod-v}"
-          sed "s/{APP_VERSION}/$APP_VERSION/g; s/{MOD_VERSION}/$mod_version/g" release-notes/mod.md > notes.md
-          gh release create "$tag" dist/* --target "$GITHUB_SHA" \
-            --title "Яндекс Музыка Sync $mod_version (Яндекс Музыка $APP_VERSION)" \
+          if ! grep -q '^-' "$RELEASE_CHANGES"; then
+            echo '- Изменены файлы сборки Windows.' > "$RELEASE_CHANGES"
+          fi
+          sed -e "s/{APP_VERSION}/$APP_VERSION/g" \
+            -e "/^<!-- WINDOWS_CHANGES -->/r $RELEASE_CHANGES" \
+            -e '/^<!-- WINDOWS_CHANGES -->/d' release-notes/mod.md > notes.md
+          gh release create "$TAG" dist/* --verify-tag \
+            --title "Яндекс Музыка Sync $MOD_VERSION (Яндекс Музыка $APP_VERSION)" \
             --notes-file notes.md
