@@ -14,6 +14,8 @@
 //
 // Треки передаются как {type: "unloaded", meta: {id}}: метаданные плеер подтянет сам.
 
+import { playingArchive } from "../uncensored-audio/playback";
+
 export type TrackRef = {
   track_id: string;
   album_id?: string;
@@ -206,8 +208,7 @@ function sourceWithoutFragment(src: string): string {
   return url.href;
 }
 
-/** Только подтверждённый локальный звук основного плеера, не состояние комнаты. */
-export function observeLocalMusic(): LocalMusicObservation | null {
+function activeMusicSource() {
   try {
     const p = player();
     if (!p) return null;
@@ -218,6 +219,26 @@ export function observeLocalMusic(): LocalMusicObservation | null {
     }
 
     const entity = state.queueState.currentEntity.value?.entity;
+    const audio: HTMLAudioElement | undefined = state.currentMediaPlayer?.value?.currentAudioElement?.value;
+    return entity && audio ? { entity, audio } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function observeLocalArchive() {
+  const active = activeMusicSource();
+  if (!active) return;
+  const archive = window.__ymsyncAudio?.archiveFor(active.entity.mediaSourceData?.data);
+  return playingArchive(archive, active.audio);
+}
+
+/** Только подтверждённый локальный звук основного плеера, не состояние комнаты. */
+export function observeLocalMusic(): LocalMusicObservation | null {
+  try {
+    const active = activeMusicSource();
+    if (!active) return null;
+    const { entity, audio } = active;
     const data = entity?.data;
     const meta = data?.meta;
     if (data?.loadEntityMeta || !["music", "vibeTrack", "downloadedMusic"].includes(data?.type)) return null;
@@ -237,8 +258,7 @@ export function observeLocalMusic(): LocalMusicObservation | null {
     // присваивает src из mediaSourceData; часть #t= меняется при перемотке.
     // Сравниваем локально и никогда не передаём эти URL в Discord.
     const source = entity.mediaSourceData?.src;
-    const audio: HTMLAudioElement | undefined = state.currentMediaPlayer?.value?.currentAudioElement?.value;
-    if (!audio || audio.paused || audio.ended || audio.readyState < 2 || !source || !audio.currentSrc) return null;
+    if (audio.paused || audio.ended || audio.readyState < 2 || !source || !audio.currentSrc) return null;
     if (sourceWithoutFragment(source) !== sourceWithoutFragment(audio.currentSrc)) return null;
     const { currentTime, duration, playbackRate } = audio;
     const observedAtMs = Date.now();
