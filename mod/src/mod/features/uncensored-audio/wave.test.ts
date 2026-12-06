@@ -1,5 +1,31 @@
 import { expect, test } from "bun:test";
-import { createArchiveWave } from "./wave";
+import { createArchiveWave, favoriteArchiveIds } from "./wave";
+
+test("archive rotation requires a track or artist like and honors track dislikes", () => {
+  const likedTracks = new Set(["2"]);
+  const likedArtists = new Set(["30"]);
+  const dislikedTracks = new Set(["4"]);
+  const library = {
+    isTrackLiked: (id: string) => likedTracks.has(id),
+    isTrackDisliked: (id: string) => dislikedTracks.has(id),
+    isArtistLiked: (id: string) => likedArtists.has(id),
+  };
+  const catalog = [
+    { id: "1", artistIds: ["10"] },
+    { id: "2" },
+    { id: "3", artistIds: ["31", "30"] },
+    { id: "4", artistIds: ["30"] },
+  ];
+  expect(favoriteArchiveIds(catalog, undefined)).toEqual([]);
+  expect(favoriteArchiveIds(catalog, {
+    ...library,
+    isTrackLiked: () => { throw new Error("library disposed"); },
+  })).toEqual([]);
+  expect(favoriteArchiveIds(catalog, library)).toEqual(["2", "3"]);
+  likedTracks.delete("2");
+  likedArtists.clear();
+  expect(favoriteArchiveIds(catalog, library)).toEqual([]);
+});
 
 test("adds one archive track after the first recommendation, without duplicating a returned ID or changing the native batch", () => {
   const fill = createArchiveWave();

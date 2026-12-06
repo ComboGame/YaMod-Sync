@@ -5,9 +5,11 @@ import { blockAnalytics } from "./main/analytics";
 import { startDiscordRpc } from "./main/discord-rpc";
 import { setupYandexSync } from "./main/yandex-sync";
 import { setupUpdater } from "./main/updater";
+import { setupArtistAudio } from "./main/artist-audio";
 
 setupStorage();
 blockAnalytics();
 setupYandexSync();
 setupUpdater();
+setupArtistAudio();
 startDiscordRpc();

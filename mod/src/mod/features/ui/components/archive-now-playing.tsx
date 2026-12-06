@@ -10,6 +10,8 @@ const LABEL: Record<ArchiveAudio["kind"], string> = {
   fckcensor: "Играет из FckCensorData",
   rkn: "Заблокирован РКН · играет из архива",
   manual: "Играет ручная замена",
+  artist: "Играет из архива исполнителя",
+  volna: "Играет из архива Volna Uncensored",
 };
 
 export function ArchiveNowPlaying() {

@@ -19,7 +19,7 @@ test("uncensored audio settings offer both switches without editing saved replac
   const html = renderToStaticMarkup(<UncensoredAudio />);
 
   expect(html).toContain("Подменять аудио");
-  expect(html).toContain("Добавлять треки РКН в Мою волну");
+  expect(html).toContain("Добавлять архивные треки в Мою волну");
   expect(html.match(/role="switch"/g)).toHaveLength(2);
   expect(html).not.toContain("<form");
   expect(html).not.toContain('data-slot="input"');

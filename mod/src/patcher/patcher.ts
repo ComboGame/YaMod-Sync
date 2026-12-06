@@ -148,6 +148,8 @@ export async function processBuild(build: AppBuild, options: ProcessOptions) {
 
   let indexJs = fs.readFileSync(files.indexJs, "utf8");
   const f = "index.js";
+  indexJs = patch(indexJs, f, "протокол аудио из архива исполнителя", "electron.protocol.registerSchemesAsPrivileged([",
+    'electron.protocol.registerSchemesAsPrivileged([{ scheme: "ymsync-archive", privileges: { standard: true, secure: true, stream: true, corsEnabled: true, supportFetchAPI: true } },');
   indexJs = patch(indexJs, f, "интервал обновлений", /UPDATE_POLL_INTERVAL_MS:\d+/, "UPDATE_POLL_INTERVAL_MS:999999999");
   indexJs = patch(indexJs, f, "триггер обновления данных", /REFRESH_EVENT_TRIGGER_TIME_MS:\d+/, "REFRESH_EVENT_TRIGGER_TIME_MS:999999999");
   indexJs = patch(indexJs, f, "название в трее", /PRODUCT_NAME_LOCALIZED:"[^"]*"/, `PRODUCT_NAME_LOCALIZED:${JSON.stringify(MOD_PRODUCT_NAME)}`);
@@ -244,6 +246,9 @@ export async function processBuild(build: AppBuild, options: ProcessOptions) {
   );
   sonataJs = patch(sonataJs, sonataFile, "два штатных аудиоэлемента для переходов",
     'R=c.checkExperiment(iT.z.WebNextCrossMediaPlayer,"on")', "R=!0");
+  sonataJs = patch(sonataJs, sonataFile, "лайки аккаунта для архива в Моей волне",
+    "K.isCrossfadeEnabled.value=t},[K,d,A,R]),(0,O.useEffect)(()=>{(0,ir.Bx)(A,ss)",
+    "K.isCrossfadeEnabled.value=t},[K,d,A,R]),(0,O.useEffect)(()=>{window.__ymsyncAudio?.updateLibrary(y.isAuthorized?h:void 0)},[h,y.isAuthorized]),(0,O.useEffect)(()=>{(0,ir.Bx)(A,ss)");
   sonataJs = patch(sonataJs, sonataFile, "плавная громкость через Web Audio",
     "crossFadeConfig:{useVolumeForAudioEffect:!H,", "crossFadeConfig:{useVolumeForAudioEffect:!1,");
   sonataJs = patch(sonataJs, sonataFile, "уровень переходов отдельно от громкости плеера",
@@ -255,6 +260,28 @@ export async function processBuild(build: AppBuild, options: ProcessOptions) {
     "this.gainNode.connect(", "this.ymsyncGainOutput.connect(", 2);
   fs.writeFileSync(sonataPath, sonataJs);
   log(`✔️   Подключена замена аудио в Sonata`);
+
+  const archiveResources = "async getInstantMixedSearch(t,e){";
+  const archiveBundles = chunks.filter((file) => fs.readFileSync(path.join(chunksDir, file), "utf8").includes(archiveResources));
+  if (archiveBundles.length !== 1) {
+    throw new Error(`Модели каталога: ожидался 1 файл, найдено ${archiveBundles.length}`);
+  }
+  const archiveFile = archiveBundles[0]!;
+  const archivePath = path.join(chunksDir, archiveFile);
+  let archiveJs = fs.readFileSync(archivePath, "utf8");
+  for (const [method, bridge] of [
+    ["getInstantMixedSearch", "this.ymsyncNativegetInstantMixedSearch(t,e).then(a=>r.restoreSearch(a,t))"],
+    ["getAlbumWithRichTracks", "r.restoreAlbum(t,()=>this.ymsyncNativegetAlbumWithRichTracks(t,e),!0)"],
+    ["getAlbumWithTracksIds", "r.restoreAlbum(t,()=>this.ymsyncNativegetAlbumWithTracksIds(t,e),!1)"],
+    ["getAlbumWithTracksIdsWithEtag", "r.restoreAlbumWithEtag(t,a=>this.ymsyncNativegetAlbumWithTracksIdsWithEtag(a,e))"],
+    ["getTracksMeta", "r.restoreTracks(t,a=>this.ymsyncNativegetTracksMeta(a,e))"],
+    ["getFullInfoTrack", "r.restoreTrackPage(t,()=>this.ymsyncNativegetFullInfoTrack(t,e))"],
+    ["getArtistTracks", "this.ymsyncNativegetArtistTracks(t,e).then(a=>r.restoreArtist(a,t))"],
+  ] as const) {
+    archiveJs = patch(archiveJs, archiveFile, "возврат архивных записей в каталог", `async ${method}(t,e){`,
+      `async ${method}(t,e){const r=window.__ymsyncAudio;return r?${bridge}:this.ymsyncNative${method}(t,e)}async ymsyncNative${method}(t,e){`);
+  }
+  fs.writeFileSync(archivePath, archiveJs);
 
   const transitionCore = "startTimeTracking(e,t){if(this.ticker.clearInterval()";
   const transitionBundles = chunks.filter((file) => fs.readFileSync(path.join(chunksDir, file), "utf8").includes(transitionCore));

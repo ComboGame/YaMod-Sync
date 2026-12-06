@@ -11,7 +11,7 @@ export const RKN_DISCLAIMER = "modal:65256e7f0ec8594f3459e3fa";
 
 export type ArchiveAudio = {
   url: string;
-  kind: "fckcensor" | "rkn" | "manual";
+  kind: "fckcensor" | "rkn" | "manual" | "artist" | "volna";
   codec: "mp3" | "aac";
 };
 
