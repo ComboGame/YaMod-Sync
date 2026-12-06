@@ -59,12 +59,6 @@ export function modalOut(dialog: Element | null, backdrop: Element | null, done:
   animate(dialog, { opacity: [1, 0], scale: [1, 0.98], duration: 150, ease: "inQuad", onComplete: done });
 }
 
-/** Колонка справа: выезжает из-за края окна. */
-export function dockIn(target: Element | null) {
-  if (!target || reducedMotion()) return;
-  animate(target, { opacity: [0, 1], x: [24, 0], duration: 220, ease: "outQuart" });
-}
-
 /** Новый экран или новый трек: содержимое чуть сдвигается и проявляется, по очереди. */
 export function contentIn(targets: Targets, from: { x?: number; y?: number } = { y: 6 }) {
   const els = list(targets);

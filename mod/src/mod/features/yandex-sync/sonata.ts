@@ -510,16 +510,3 @@ export async function setRate(rate: number) {
   if (!p || !Number.isFinite(rate) || rate <= 0) return;
   await asMod(() => p.setSpeed(rate));
 }
-
-/**
- * Включены ли в приложении «Плавные переходы между треками». С ними плеер
- * начинает следующий трек за несколько секунд до конца текущего, раньше
- * комнаты, — синхрон на переходе это сбивает.
- */
-export function crossfadeEnabled(): boolean {
-  try {
-    return JSON.parse(localStorage.crossFadeMode ?? "{}").value === true;
-  } catch {
-    return false;
-  }
-}

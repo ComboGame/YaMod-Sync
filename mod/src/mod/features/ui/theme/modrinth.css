@@ -4,15 +4,13 @@
  * Как это устроено. Клиент сам целиком построен на своих токенах --ym-* (цвета,
  * радиусы, отступы, шрифты; блок .ym-dark-theme в его CSS) — тема прежде всего
  * переопределяет их, и большая часть интерфейса перекрашивается сама. Каркас
- * окна (сайдбар, верхняя панель, колонка комнаты справа, плеер) и несколько
+ * окна (сайдбар, верхняя панель, плеер) и несколько
  * компонентов меняются правилами по CSS-модулям клиента: их имена вида
  * «Компонент_часть__хеш» стабильны между версиями (меняется только хеш), поэтому
  * селекторы — по началу имени, [class*="Компонент_часть__"].
  *
- * Всё под html.ymsync-theme: без этого класса файл ничего не делает, и в
- * настройках мода можно вернуть оригинальный вид. Клиентский DOM не меняется —
- * верхняя панель и колонка комнаты рисуются модом в своих shadow-корнях поверх
- * отведённого им места.
+ * Стили клиента ограничены html.ymsync-theme. Верхняя панель мода рисуется
+ * в своём shadow-корне поверх отведённого ей места.
  *
  * Привязки к клиенту, которые стоит проверять при обновлении: список в CLAUDE.md.
  */
@@ -56,10 +54,9 @@ html.ymsync-theme {
   --ms-shadow-floating: 0 16px 48px rgba(0, 0, 0, 0.6);
   --ms-ease: cubic-bezier(0.25, 1, 0.5, 1);
 
-  /* Каркас окна. --ms-dock задаёт мод: ширина колонки комнаты, когда она открыта. */
+  /* Каркас окна. */
   --ms-topbar: 3rem;
   --ms-rail: 4rem;
-  --ms-dock: 0px;
 
   color-scheme: dark;
 }
@@ -193,7 +190,7 @@ html.ymsync-theme [class*="TitleBar_icon__"] {
 
 /*
  * Сетка: сайдбар во всю высоту слева, справа рабочая область — контент и плеер
- * под ним. Сверху место под верхнюю панель, справа — под колонку комнаты.
+ * под ним. Сверху место под верхнюю панель.
  */
 html.ymsync-theme [class*="CommonLayout_root__"][class*="DefaultLayout_root"] {
   --ym-layout-border: 0;
@@ -204,9 +201,8 @@ html.ymsync-theme [class*="CommonLayout_root__"][class*="DefaultLayout_root"] {
     "navbar playerbar" auto
     "navbar barBelow" auto / var(--ms-rail) minmax(0, 1fr);
   grid-column-gap: 0;
-  padding: var(--ms-topbar) var(--ms-dock) 0 0;
+  padding: var(--ms-topbar) 0 0;
   background: var(--ms-surface-1);
-  transition: padding 0.2s var(--ms-ease);
 }
 
 /* Рабочая область: тонкая рамка сверху и слева со скруглённым углом — как
@@ -307,10 +303,6 @@ html.ymsync-theme ol[class*="NavbarDesktop_navigationGroup__"] > li > a:hover {
 html.ymsync-theme ol[class*="NavbarDesktop_navigationGroup__"] > li[aria-current="page"] > a {
   background: var(--ms-brand-highlight);
   color: var(--ms-brand);
-}
-html.ymsync-theme ol[class*="NavbarDesktop_navigationGroup__"] > li > a:focus-visible {
-  outline: 2px solid var(--ms-brand-ring);
-  outline-offset: 2px;
 }
 
 /* Закреплённое — обложками, как сборки в сайдбаре Modrinth. */
@@ -476,16 +468,23 @@ html.ymsync-theme [class*="CommonTrack_root__"] {
   border-radius: var(--ms-radius-md);
 }
 
-/* Поле поиска. */
-html.ymsync-theme [class*="SearchPage_input__"] {
+/* Поля поиска клиента состоят из контейнера, поля ввода и области действий. */
+html.ymsync-theme div:has(> input[type="search"][data-test-id]) {
   border-radius: var(--ms-radius-md);
   background: var(--ms-surface-3);
   border: 1px solid var(--ms-border-strong);
   box-shadow: none;
 }
-html.ymsync-theme [class*="SearchPage_input__"]:focus-within {
-  border-color: var(--ms-brand);
-  box-shadow: 0 0 0 3px var(--ms-brand-highlight);
+html.ymsync-theme div:has(> input[type="search"][data-test-id]:focus-visible) {
+  outline: 2px solid var(--ms-brand);
+  outline-offset: -2px;
+}
+html.ymsync-theme div > input[type="search"][data-test-id]:focus-visible {
+  outline: none;
+}
+/* Клиент скрывает кнопку очистки прозрачностью, Tab всё равно её находит. */
+html.ymsync-theme div:has(> input[type="search"][data-test-id]:placeholder-shown) > div > button {
+  visibility: hidden;
 }
 
 /* Шапка внутренних страниц — со своими «назад» и «вперёд»: они есть в верхней
@@ -531,9 +530,19 @@ html.ymsync-theme [role="dialog"]:not([id^="ymsync"]) {
 }
 
 /* Видимый фокус клавиатуры везде, где клиент его гасит. */
-html.ymsync-theme :is(a, button, [role="button"], [role="menuitem"], input):focus-visible {
-  outline: 2px solid var(--ms-brand-ring);
+html.ymsync-theme :is(a, button, [role="button"], [role="menuitem"], input, select, textarea):focus-visible {
+  outline: 2px solid var(--ms-brand);
   outline-offset: 2px;
+}
+
+/* В тесных контейнерах рамка остаётся внутри элемента. */
+html.ymsync-theme ol[class*="NavbarDesktop_navigationGroup__"] > li > a:focus-visible,
+html.ymsync-theme [class*="NavbarDesktop_pinsList__"] [class*="Pin_link__"]:focus-visible,
+html.ymsync-theme [data-test-id="PLAYERBAR_DESKTOP"] :is(button, [role="button"], input[type="range"]):focus-visible,
+html.ymsync-theme [role="menu"] [role="menuitem"]:focus-visible,
+html.ymsync-theme div:has(> input[type="search"][data-test-id]) > div > button:focus-visible {
+  outline-offset: -2px;
+  box-shadow: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

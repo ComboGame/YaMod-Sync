@@ -6,6 +6,7 @@ initFetchInterceptor();
 // YandexSync: совместное прослушивание через комнату на сервере
 import "./features/yandex-sync";
 import "./features/uncensored-audio";
+import "./features/transitions";
 
 // Инициализация интерфейса мода
 import "./features/ui/index";

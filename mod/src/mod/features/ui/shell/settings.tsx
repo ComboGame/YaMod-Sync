@@ -3,8 +3,7 @@ import { Code2, Download, ListMusic, LogOut, Paintbrush, Radio, Sparkles, Users,
 import { FaGithub } from "react-icons/fa";
 
 import { Button } from "@ui/components/ui/button";
-import { Card, CardTitle, PanelSection, SettingRow } from "@ui/components/ui/setting-row";
-import { Switch } from "@ui/components/ui/switch";
+import { Card, CardTitle } from "@ui/components/ui/setting-row";
 import { JoinForm } from "@ui/components/sync/join-form";
 import { NowPlaying } from "@ui/components/sync/now-playing";
 import { WaveCard } from "@ui/components/sync/wave-card";
@@ -16,6 +15,7 @@ import { FontChanger } from "@ui/components/font-changer";
 import { Devtools } from "@ui/components/devtools";
 import { AutoBestQuality } from "@ui/components/auto-best-quality";
 import { DiscordRPC } from "@ui/components/discord-rpc";
+import { TransitionSettings } from "@ui/components/transition-settings";
 import { UncensoredAudio } from "@ui/components/uncensored-audio";
 import { AutoLiker } from "@ui/components/auto-liker";
 import { UpdateCard } from "@ui/components/update-card";
@@ -25,7 +25,7 @@ import { contentIn, modalIn, modalOut } from "@ui/lib/motion";
 import { cn } from "@ui/lib/utils";
 import { disconnect, type SyncState } from "~/mod/features/yandex-sync";
 import { BrandMark } from "./brand";
-import { clientVersion, setShell, useShell, type SettingsScreen, type Theme } from "./shell-state";
+import { clientVersion, openSettings, setShell, type SettingsScreen } from "./shell-state";
 
 import modVersion from "../../../../../VERSION?raw";
 
@@ -35,14 +35,6 @@ type Item = { id: SettingsScreen; label: string; icon: typeof Radio };
 
 const GROUPS: { title: string; items: Item[] }[] = [
   {
-    title: "Комната",
-    items: [
-      { id: "room", label: "Подключение", icon: Radio },
-      { id: "queue", label: "Очередь", icon: ListMusic },
-      { id: "people", label: "Участники", icon: Users },
-    ],
-  },
-  {
     title: "Приложение",
     items: [
       { id: "appearance", label: "Внешний вид", icon: Paintbrush },
@@ -51,17 +43,25 @@ const GROUPS: { title: string; items: Item[] }[] = [
     ],
   },
   {
+    title: "Комната",
+    items: [
+      { id: "room", label: "Подключение", icon: Radio },
+      { id: "queue", label: "Очередь", icon: ListMusic },
+      { id: "people", label: "Участники", icon: Users },
+    ],
+  },
+  {
     title: "Система",
     items: [{ id: "system", label: "Разработчику", icon: Code2 }],
   },
 ];
 
-const TITLES: Record<SettingsScreen, { title: string; text: string }> = {
+const TITLES: Record<SettingsScreen, { title: string; text?: string }> = {
   room: { title: "Комната", text: "Сервер, комната и как вас видят остальные." },
   queue: { title: "Очередь комнаты", text: "Одна на всех. Клик по треку ставит его всей комнате." },
   people: { title: "Участники", text: "Все, кто сейчас слушает вместе с вами." },
-  appearance: { title: "Оформление", text: "Как выглядит Яндекс Музыка." },
-  features: { title: "Возможности", text: "Дополнения к приложению." },
+  appearance: { title: "Внешний вид" },
+  features: { title: "Возможности" },
   updates: { title: "Обновления", text: "Новые версии мода приходят сюда сами." },
   system: { title: "Разработчику", text: "Инструменты для отладки и сведения о моде." },
 };
@@ -83,9 +83,22 @@ function EmptyState(props: { title: string; text: string; action?: ReactNode }) 
 function RoomScreen({ sync }: { sync: SyncState }) {
   if (!inRoom(sync)) return <JoinForm />;
   const room = sync.room!;
+  const notice = sync.activity ?? room.notice;
+  const latency = room.latency;
+  const timings = [
+    latency?.rtt_ms != null && `пинг ${latency.rtt_ms} мс`,
+    latency?.command_ms != null && `ответ комнаты ${latency.command_ms} мс`,
+    latency?.load_ms != null && `загрузка трека ${latency.load_ms} мс`,
+  ].filter(Boolean);
   return (
     <div className="flex flex-col gap-3">
+      {sync.session === "reconnecting" && (
+        <p role="status" className="rounded-md border border-[#e08325]/40 bg-[#e08325]/10 px-3 py-2 text-[13px] text-strong">
+          Связь с комнатой потеряна, переподключаюсь.
+        </p>
+      )}
       <NowPlaying room={room} />
+      {notice && <p className="text-muted-foreground text-[13px] leading-snug">{notice[0]!.toUpperCase() + notice.slice(1)}</p>}
       <div className="grid items-start gap-3 md:grid-cols-2">
         <WaveCard room={room} />
         <Card>
@@ -93,6 +106,7 @@ function RoomScreen({ sync }: { sync: SyncState }) {
           <Button variant="destructive" className="w-full" onClick={() => void disconnect()}>
             <LogOut /> Выйти из комнаты
           </Button>
+          {timings.length > 0 && <p className="text-muted-foreground mt-3 text-xs leading-relaxed">{timings.join(" · ")}</p>}
         </Card>
       </div>
     </div>
@@ -133,92 +147,13 @@ function PeopleScreen({ sync }: { sync: SyncState }) {
   );
 }
 
-/** Карточка темы с миниатюрой окна — как выбор темы в настройках Modrinth. */
-function ThemeCard(props: { theme: Theme; current: Theme; title: string; hint: string; preview: ReactNode }) {
-  const selected = props.theme === props.current;
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={selected}
-      onClick={() => setShell({ theme: props.theme })}
-      className={cn(
-        "flex cursor-pointer flex-col overflow-hidden rounded-lg border text-left transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft",
-        selected ? "border-brand bg-surface-3" : "border-surface-4 bg-surface-2-5 hover:border-surface-5",
-      )}
-    >
-      <div className="flex h-28 items-center justify-center bg-surface-1 p-4">{props.preview}</div>
-      <div className="flex items-start gap-2.5 border-t border-surface-4 px-3.5 py-3">
-        <span
-          className={cn("mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border-2", selected ? "border-brand" : "border-surface-5")}
-          aria-hidden
-        >
-          {selected && <span className="size-2 rounded-full bg-brand" />}
-        </span>
-        <span className="min-w-0">
-          <span className="text-strong block text-sm font-semibold">{props.title}</span>
-          <span className="text-muted-foreground block text-xs leading-snug">{props.hint}</span>
-        </span>
-      </div>
-    </button>
-  );
-}
-
-function MiniWindow(props: { rail: string; page: string; accent: string; border: string }) {
-  return (
-    <div className="flex h-20 w-36 overflow-hidden rounded-md border" style={{ borderColor: props.border, background: props.rail }}>
-      <div className="flex w-6 flex-col items-center gap-1.5 pt-2">
-        <span className="size-3 rounded-[4px]" style={{ background: props.accent }} />
-        <span className="size-3 rounded-[4px] bg-white/15" />
-        <span className="size-3 rounded-[4px] bg-white/15" />
-      </div>
-      <div className="mt-2 flex-1 rounded-tl-md border-t border-l p-2" style={{ background: props.page, borderColor: props.border }}>
-        <span className="block h-1.5 w-12 rounded-full bg-white/70" />
-        <span className="mt-1.5 block h-1.5 w-16 rounded-full bg-white/25" />
-        <span className="mt-2.5 block h-3 w-8 rounded-[4px]" style={{ background: props.accent }} />
-      </div>
-    </div>
-  );
-}
-
-function AppearanceScreen() {
-  const shell = useShell();
-  return (
-    <div className="flex flex-col gap-4">
-      <div role="radiogroup" aria-label="Тема" className="grid gap-3 sm:grid-cols-2">
-        <ThemeCard
-          theme="modrinth"
-          current={shell.theme}
-          title="Modrinth OLED"
-          hint="Узкий сайдбар, верхняя панель, колонка комнаты, чёрный фон и зелёный акцент"
-          preview={<MiniWindow rail="#000" page="#000" accent="#1bd96a" border="#25262b" />}
-        />
-        <ThemeCard
-          theme="original"
-          current={shell.theme}
-          title="Как в Яндекс Музыке"
-          hint="Оформление клиента без изменений; Sync — кнопкой в навигации"
-          preview={<MiniWindow rail="#000" page="#121212" accent="#ffdb4d" border="#1a1a1a" />}
-        />
-      </div>
-      {shell.theme === "modrinth" && (
-        <PanelSection title="Колонка комнаты">
-          <SettingRow title="Показывать справа" hint="Что играет в комнате, кто слушает и волна. Узкое окно кладёт её поверх страницы">
-            <Switch checked={shell.dock} onCheckedChange={(dock) => setShell({ dock })} aria-label="Колонка комнаты" />
-          </SettingRow>
-        </PanelSection>
-      )}
-    </div>
-  );
-}
-
 function FeaturesScreen() {
   return (
     <div className="grid items-start gap-3 min-[1000px]:grid-cols-2">
-      <AutoBestQuality />
-      <DiscordRPC />
       <UncensoredAudio />
-      <FontChanger />
+      <DiscordRPC />
+      <TransitionSettings />
+      <AutoBestQuality />
       <AutoLiker />
     </div>
   );
@@ -280,8 +215,9 @@ export function SettingsModal({ screen, devtools }: { screen: SettingsScreen; de
   }, [close]);
 
   const version = clientVersion();
+  const { title, text } = TITLES[screen];
   return (
-    <div className="fixed inset-0 z-[2147483000] flex items-center justify-center p-6">
+    <div className="fixed inset-0 z-[2147483000] flex items-center justify-center p-2 sm:p-6">
       <div ref={backdrop} className="absolute inset-0 bg-black/55 backdrop-blur-[6px]" onClick={close} aria-hidden />
       <div
         ref={dialog}
@@ -291,7 +227,7 @@ export function SettingsModal({ screen, devtools }: { screen: SettingsScreen; de
         tabIndex={-1}
         className="relative flex h-[min(640px,100%)] w-[min(940px,100%)] flex-col overflow-hidden rounded-xl border border-surface-4 bg-surface-2 shadow-[var(--ms-shadow-floating)] outline-none"
       >
-        <header className="flex items-center justify-between border-b border-surface-4 px-6 py-4">
+        <header className="flex items-center justify-between border-b border-surface-4 px-3 py-3 sm:px-6 sm:py-4">
           <h2 id="ymsync-settings-title" className="text-strong text-2xl font-bold">
             Настройки
           </h2>
@@ -304,8 +240,22 @@ export function SettingsModal({ screen, devtools }: { screen: SettingsScreen; de
             <X className="size-5" />
           </button>
         </header>
-        <div className="flex min-h-0 flex-1">
-          <nav aria-label="Разделы настроек" className="flex w-60 shrink-0 flex-col border-r border-surface-4">
+        <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+          <div className="shrink-0 border-b border-surface-4 p-3 sm:hidden">
+            <select
+              value={screen}
+              onChange={(event) => openSettings(event.target.value as SettingsScreen)}
+              aria-label="Разделы настроек"
+              className="h-10 w-full rounded-md border border-surface-4 bg-surface-3 px-2 text-sm text-strong outline-none scheme-dark focus-visible:ring-[3px] focus-visible:ring-brand-soft"
+            >
+              {GROUPS.map((group) => (
+                <optgroup key={group.title} label={group.title}>
+                  {group.items.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          </div>
+          <nav aria-label="Разделы настроек" className="hidden w-60 shrink-0 flex-col border-r border-surface-4 sm:flex">
             <div className="flex-1 overflow-y-auto px-3 py-4">
               {GROUPS.map((group) => (
                 <div key={group.title} className="mb-4 last:mb-0">
@@ -314,7 +264,7 @@ export function SettingsModal({ screen, devtools }: { screen: SettingsScreen; de
                     <button
                       key={id}
                       type="button"
-                      onClick={() => setShell({ settings: id })}
+                      onClick={() => openSettings(id)}
                       aria-current={screen === id ? "page" : undefined}
                       className={cn(
                         "flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-md px-3 text-[15px] font-semibold transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft",
@@ -337,16 +287,16 @@ export function SettingsModal({ screen, devtools }: { screen: SettingsScreen; de
               </div>
             </div>
           </nav>
-          <div className="min-w-0 flex-1 overflow-y-auto px-6 py-5">
+          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-5">
             <div ref={content} key={screen}>
               <div className="mb-4">
-                <h3 className="text-strong text-xl font-bold">{TITLES[screen].title}</h3>
-                <p className="text-muted-foreground mt-0.5 text-[13px]">{TITLES[screen].text}</p>
+                <h3 className="text-strong text-xl font-bold">{title}</h3>
+                {text && <p className="text-muted-foreground mt-0.5 text-[13px]">{text}</p>}
               </div>
               {screen === "room" && <RoomScreen sync={sync} />}
               {screen === "queue" && <QueueScreen sync={sync} />}
               {screen === "people" && <PeopleScreen sync={sync} />}
-              {screen === "appearance" && <AppearanceScreen />}
+              {screen === "appearance" && <FontChanger />}
               {screen === "features" && <FeaturesScreen />}
               {screen === "system" && <SystemScreen devtools={devtools} />}
               {screen === "updates" && <UpdateCard />}

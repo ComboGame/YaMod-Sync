@@ -193,7 +193,7 @@ export async function processBuild(build: AppBuild, options: ProcessOptions) {
   let sonataJs = fs.readFileSync(sonataPath, "utf8");
   sonataJs = patch(
     sonataJs, sonataFile, "альтернативный аудиопоток", sonataSource,
-    "getMediaSource(e){let t=()=>this.ymsyncNativeMediaSource(e);return window.__ymsyncAudio?.resolve(e,t,e=>new aq({data:e,loadingTime:performance.now()}))??t()}ymsyncNativeMediaSource(e){let{entity:t,disableCache:a=!1}=e,",
+    "getMediaSource(e){let t=()=>this.ymsyncNativeMediaSource(e),a=window.__ymsyncAudio?.resolve(e,t,e=>new aq({data:e,loadingTime:performance.now()}))??t();return window.__ymsyncTransitions?a.then(t=>(window.__ymsyncTransitions.observeSource(e.entity,t,t=>this.getFileInfoFromResource({trackId:e.entity.data.meta.id,quality:t,transports:[aF.o.RAW],codecs:[\"mp3\"]})),t)):a}ymsyncNativeMediaSource(e){let{entity:t,disableCache:a=!1}=e,",
   );
   sonataJs = patch(
     sonataJs, sonataFile, "нативный источник в кэше",
@@ -242,8 +242,45 @@ export async function processBuild(build: AppBuild, options: ProcessOptions) {
     "a.filter(e=>!eS(e.entity)).map(e=>ey(e.entity))",
     "a.filter(e=>!e.entity.data.ymsyncArchiveWave&&!eS(e.entity)).map(e=>ey(e.entity))",
   );
+  sonataJs = patch(sonataJs, sonataFile, "два штатных аудиоэлемента для переходов",
+    'R=c.checkExperiment(iT.z.WebNextCrossMediaPlayer,"on")', "R=!0");
+  sonataJs = patch(sonataJs, sonataFile, "плавная громкость через Web Audio",
+    "crossFadeConfig:{useVolumeForAudioEffect:!H,", "crossFadeConfig:{useVolumeForAudioEffect:!1,");
+  sonataJs = patch(sonataJs, sonataFile, "уровень переходов отдельно от громкости плеера",
+    "config:{useVolumeForAudioEffect:!H},variables:", "config:{useVolumeForAudioEffect:!1},variables:");
+  sonataJs = patch(sonataJs, sonataFile, "выход регулятора переходов",
+    "this.gainNode=this.context.createGain(),this.preamp=",
+    "this.gainNode=this.context.createGain(),this.ymsyncGainOutput=window.__ymsyncTransitions?.attachGraph(this.audioElement,this.context,this.gainNode)??this.gainNode,this.preamp=");
+  sonataJs = patch(sonataJs, sonataFile, "фильтр баса перед выходом",
+    "this.gainNode.connect(", "this.ymsyncGainOutput.connect(", 2);
   fs.writeFileSync(sonataPath, sonataJs);
   log(`✔️   Подключена замена аудио в Sonata`);
+
+  const transitionCore = "startTimeTracking(e,t){if(this.ticker.clearInterval()";
+  const transitionBundles = chunks.filter((file) => fs.readFileSync(path.join(chunksDir, file), "utf8").includes(transitionCore));
+  if (transitionBundles.length !== 1) {
+    throw new Error(`Sonata: ожидался 1 файл с двумя аудиоэлементами, найдено ${transitionBundles.length}`);
+  }
+  const coreFile = transitionBundles[0]!;
+  const corePath = path.join(chunksDir, coreFile);
+  let coreJs = fs.readFileSync(corePath, "utf8");
+  coreJs = patch(coreJs, coreFile, "переход при смене трека",
+    "play(e){let{prevContextEntityPair:t,currentContextEntityPair:r,nextContextEntityPair:i}=e;if(this.currentContextEntityPair=r,",
+    "play(e){let{prevContextEntityPair:t,currentContextEntityPair:r,nextContextEntityPair:i}=e;if(window.__ymsyncTransitions){this.currentContextEntityPair=r;this.nextContextEntityPair=i??null;let a=window.__ymsyncTransitions.start(this,e,r.lastChangeMethod===s.AUTO_MOVE_FORWARD);this.startTimeTracking(r,i);return a??this.playWithoutCrossing(e)}if(this.currentContextEntityPair=r,");
+  coreJs = patch(coreJs, coreFile, "предзагрузка и планирование локального перехода",
+    "startTimeTracking(e,t){if(this.ticker.clearInterval()",
+    "startTimeTracking(e,t){if(window.__ymsyncTransitions)return this.nextContextEntityPair=t??null,window.__ymsyncTransitions.arm(this,e,t??null,()=>{this.state.event.value=h.SHOULD_AUTOMOVEFORWARD});if(this.ticker.clearInterval()");
+  coreJs = patch(coreJs, coreFile, "сброс усиления при обычном воспроизведении",
+    "playWithoutCrossing(e){let{currentContextEntityPair:t}=e;this.stopCrossing();",
+    "playWithoutCrossing(e){let{currentContextEntityPair:t}=e;this.stopCrossing();window.__ymsyncTransitions?.resetSlot(this.currentMediaPlayer);");
+  coreJs = patch(coreJs, coreFile, "очистка аудиоэффектов при остановке перехода",
+    "stopCrossing(){let e=!(arguments.length>0)",
+    "stopCrossing(){window.__ymsyncTransitions?.release(this);let e=!(arguments.length>0)");
+  coreJs = patch(coreJs, coreFile, "остановка обеих дорожек",
+    "return this.currentMediaPlayer.stop(e)}startTimeTracking",
+    "return window.__ymsyncTransitions&&(this.ticker.clearInterval(),this.stopCrossing()),this.currentMediaPlayer.stop(e)}startTimeTracking");
+  fs.writeFileSync(corePath, coreJs);
+  log(`✔️   Подключены локальные переходы в Sonata`);
 
   const trackMapper = 'isAvailable:!!(null==e?void 0:e.available),isRemoved:(null==e?void 0:e.error)==="not-found"';
   const trackBundles = chunks.filter((file) => fs.readFileSync(path.join(chunksDir, file), "utf8").includes(trackMapper));
