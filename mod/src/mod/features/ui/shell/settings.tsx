@@ -16,6 +16,7 @@ import { FontChanger } from "@ui/components/font-changer";
 import { Devtools } from "@ui/components/devtools";
 import { AutoBestQuality } from "@ui/components/auto-best-quality";
 import { DiscordRPC } from "@ui/components/discord-rpc";
+import { UncensoredAudio } from "@ui/components/uncensored-audio";
 import { AutoLiker } from "@ui/components/auto-liker";
 import { UpdateCard } from "@ui/components/update-card";
 import { updateReady, useUpdate } from "@ui/hooks/use-update";
@@ -216,6 +217,7 @@ function FeaturesScreen() {
     <div className="grid items-start gap-3 min-[1000px]:grid-cols-2">
       <AutoBestQuality />
       <DiscordRPC />
+      <UncensoredAudio />
       <FontChanger />
       <AutoLiker />
     </div>

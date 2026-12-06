@@ -19,7 +19,6 @@ on:
 
 jobs:
   test:
-    if: github.event_name != 'pull_request' || github.head_ref != 'android-app' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -29,7 +28,6 @@ jobs:
         run: cargo test --locked --workspace
 
   docker:
-    if: github.event_name != 'pull_request' || github.head_ref != 'android-app' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
