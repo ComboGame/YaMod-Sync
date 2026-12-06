@@ -3,14 +3,15 @@
 // Свой механизм, а не updater клиента: тот отключён патчером, потому что ставил
 // бы поверх мода обычную Яндекс Музыку. Здесь всё просто: main-процесс сам
 // спрашивает GitHub о релизах, окно показывает, что вышло, и по кнопке main
-// скачивает установщик, сверяет его контрольную сумму с SHA256SUMS.txt того же
-// релиза и запускает его, закрыв приложение. Установщик ставит новую версию в ту
+// скачивает установщик, проверяет его SHA-256 по данным релиза и запускает его.
+// После запуска установщика приложение закрывается. Новая версия ставится в ту
 // же папку, профиль и настройки остаются.
-import { app, BrowserWindow, ipcMain } from "electron";
+import { app, BrowserWindow, ipcMain, net } from "electron";
 import { spawn } from "node:child_process";
-import crypto from "node:crypto";
-import fs from "node:fs";
+import { once } from "node:events";
+import { mkdtemp, rmdir, unlink } from "node:fs/promises";
 import path from "node:path";
+import { downloadInstaller } from "./update-download";
 
 declare const __MOD_VERSION__: string;
 
@@ -35,7 +36,7 @@ export type UpdateState =
     };
 
 type Release = { tag_name: string; draft: boolean; prerelease: boolean; body?: string; html_url: string; assets: Asset[] };
-type Asset = { name: string; size: number; browser_download_url: string };
+type Asset = { name: string; size: number; browser_download_url: string; digest?: string };
 
 const current = (() => {
   try {
@@ -69,15 +70,17 @@ export function newer(candidate: string, than: string): boolean {
 }
 
 async function github<T>(url: string): Promise<T> {
-  const response = await fetch(url, {
+  const response = await net.fetch(url, {
     headers: { "User-Agent": `YandexMusicSync/${current}`, Accept: "application/vnd.github+json" },
+    credentials: "omit",
+    signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok) throw new Error(`GitHub ответил ${response.status}`);
   return (await response.json()) as T;
 }
 
 export async function checkForUpdate(): Promise<UpdateState> {
-  if (downloading || state.status === "ready") return state;
+  if (downloading || state.status === "ready" || state.status === "checking") return state;
   setState({ status: "checking", current });
   try {
     const releases = await github<Release[]>(`https://api.github.com/repos/${REPO}/releases?per_page=20`);
@@ -107,65 +110,48 @@ export async function checkForUpdate(): Promise<UpdateState> {
   return state;
 }
 
-/** Ожидаемая сумма установщика из SHA256SUMS.txt (строки «сумма  имя»). */
-async function expectedSum(sums: Asset | undefined, name: string): Promise<string | null> {
-  if (!sums) return null;
-  const response = await fetch(sums.browser_download_url, { headers: { "User-Agent": `YandexMusicSync/${current}` } });
+/** GitHub публикует SHA-256 в метаданных файла. Старые релизы используют SHA256SUMS.txt. */
+async function expectedSum(installer: Asset, sums: Asset | undefined): Promise<string> {
+  const githubSha = /^sha256:([a-f0-9]{64})$/i.exec(installer.digest ?? "")?.[1];
+  if (githubSha) return githubSha.toLowerCase();
+  if (!sums) throw new Error("релиз не содержит SHA-256 установщика");
+  const response = await net.fetch(sums.browser_download_url, {
+    credentials: "omit", signal: AbortSignal.timeout(15_000),
+  });
   if (!response.ok) throw new Error(`не удалось получить SHA256SUMS.txt (${response.status})`);
   for (const line of (await response.text()).split(/\r?\n/)) {
     const [sum, file] = line.trim().split(/\s+\*?/);
-    if (sum && file === name) return sum.toLowerCase();
+    if (sum && /^[a-f0-9]{64}$/i.test(sum) && file === installer.name) return sum.toLowerCase();
   }
-  return null;
-}
-
-async function download(asset: Asset, target: string, onProgress: (fraction: number) => void) {
-  const response = await fetch(asset.browser_download_url, { headers: { "User-Agent": `YandexMusicSync/${current}` } });
-  if (!response.ok || !response.body) throw new Error(`скачивание не удалось (${response.status})`);
-  const total = Number(response.headers.get("content-length")) || asset.size;
-  const hash = crypto.createHash("sha256");
-  const file = fs.createWriteStream(target);
-  let received = 0;
-  let reported = 0;
-  try {
-    for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-      hash.update(chunk);
-      received += chunk.length;
-      if (!file.write(chunk)) await new Promise<void>((resolve) => file.once("drain", () => resolve()));
-      if (received - reported > total / 100) {
-        reported = received;
-        onProgress(Math.min(1, received / total));
-      }
-    }
-  } finally {
-    await new Promise<void>((resolve, reject) => file.end((error?: Error | null) => (error ? reject(error) : resolve())));
-  }
-  return hash.digest("hex");
+  throw new Error("установщик отсутствует в SHA256SUMS.txt");
 }
 
 export async function installUpdate(): Promise<UpdateState> {
   if (state.status !== "available" && state.status !== "failed") return state;
   if (!release || downloading) return state;
   const base = state;
+  const { installer, sums } = release;
+  let folder: string | undefined;
+  let target: string | undefined;
   downloading = true;
   try {
     setState({ ...base, status: "downloading", progress: 0, error: undefined });
-    const target = path.join(app.getPath("temp"), `YandexMusicSync-Setup-${base.version}.exe`);
-    const [sum, expected] = await Promise.all([
-      download(release.installer, target, (progress) => setState({ ...base, status: "downloading", progress })),
-      expectedSum(release.sums, release.installer.name),
-    ]);
-    if (expected && sum !== expected) {
-      fs.rmSync(target, { force: true });
-      throw new Error("контрольная сумма установщика не совпала с SHA256SUMS.txt — файл не запущен");
-    }
-    setState({ ...base, status: "ready", progress: 1 });
+    const expected = await expectedSum(installer, sums);
+    folder = await mkdtemp(path.join(app.getPath("temp"), "YandexMusicSync-update-"));
+    target = path.join(folder, "YandexMusicSync-Setup.exe");
+    await downloadInstaller(installer, target, expected, (progress) => {
+      setState({ ...base, status: "downloading", progress, error: undefined });
+    }, (url, init) => net.fetch(url, init));
     // Установщик ставит поверх, поэтому приложение должно закрыться: он сам его
     // об этом спросил бы. Мост прощается с комнатой в before-quit.
     const child = spawn(target, [], { detached: true, stdio: "ignore" });
+    await once(child, "spawn");
     child.unref();
+    setState({ ...base, status: "ready", progress: 1, error: undefined });
     setTimeout(() => app.quit(), 500);
   } catch (error) {
+    if (target) await unlink(target).catch(() => {});
+    if (folder) await rmdir(folder).catch(() => {});
     setState({ ...base, status: "failed", error: error instanceof Error ? error.message : String(error) });
   } finally {
     downloading = false;
