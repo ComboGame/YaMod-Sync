@@ -272,7 +272,7 @@ export async function processBuild(build: AppBuild, options: ProcessOptions) {
     "startTimeTracking(e,t){if(window.__ymsyncTransitions)return this.nextContextEntityPair=t??null,window.__ymsyncTransitions.arm(this,e,t??null,()=>{this.state.event.value=h.SHOULD_AUTOMOVEFORWARD});if(this.ticker.clearInterval()");
   coreJs = patch(coreJs, coreFile, "сброс усиления при обычном воспроизведении",
     "playWithoutCrossing(e){let{currentContextEntityPair:t}=e;this.stopCrossing();",
-    "playWithoutCrossing(e){let{currentContextEntityPair:t}=e;this.stopCrossing();window.__ymsyncTransitions?.resetSlot(this.currentMediaPlayer);");
+    "playWithoutCrossing(e){let{currentContextEntityPair:t}=e;this.stopCrossing();window.__ymsyncTransitions?.pauseStandby(this);window.__ymsyncTransitions?.resetSlot(this.currentMediaPlayer);");
   coreJs = patch(coreJs, coreFile, "очистка аудиоэффектов при остановке перехода",
     "stopCrossing(){let e=!(arguments.length>0)",
     "stopCrossing(){window.__ymsyncTransitions?.release(this);let e=!(arguments.length>0)");
