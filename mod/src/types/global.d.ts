@@ -46,6 +46,7 @@ declare global {
     };
     VERSION: string;
     __ymsyncAudio?: typeof import("../mod/features/uncensored-audio").archivePlayback;
+    __ymsyncTransitions?: typeof import("../mod/features/transitions").transitions;
     __getPlayerState?: () => import("../mod/features/discord-RPC/settings").DiscordPlayerState;
   }
 }

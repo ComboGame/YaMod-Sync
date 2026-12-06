@@ -13,9 +13,8 @@ const queryClient = new QueryClient();
 document.addEventListener("DOMContentLoaded", () => {
   applyClientTweaks();
   showVolumePercent();
-  // Оформление по умолчанию — сразу, до первой отрисовки, чтобы не мелькал
-  // прежний вид; сохранённый выбор App прочитает следом.
-  applyTheme(true);
+  // Тема применяется до первой отрисовки.
+  applyTheme();
 
   // Хост панели — пустой элемент в конце body; всё содержимое в его shadow-корне.
   const host = document.createElement("div");

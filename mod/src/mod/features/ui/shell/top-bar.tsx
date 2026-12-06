@@ -11,22 +11,19 @@ import {
   ListMusic,
   Mic2,
   Music2,
-  PanelRight,
   Search,
   Settings,
   Smile,
+  Sparkles,
   Ticket,
   TrendingUp,
   User,
 } from "lucide-react";
 
-import { useSync } from "@ui/hooks/use-sync";
 import { updateReady, useUpdate } from "@ui/hooks/use-update";
-import { SyncDot, syncState } from "@ui/components/sync/now-playing";
-import { cn } from "@ui/lib/utils";
 import { BrandMark } from "./brand";
 import { navigate, useRoute, type Section } from "./route";
-import { dockOpen, openSettings, toggleDock, useShell, wideWindow } from "./shell-state";
+import { openSettings } from "./shell-state";
 
 const ICONS: Record<Section, typeof Search> = {
   wave: AudioWaveform,
@@ -81,11 +78,6 @@ function RoundButton(props: { label: string; onClick: () => void; disabled?: boo
   );
 }
 
-/** «1 слушает», «3 слушают». */
-export function listening(count: number) {
-  return `${count} ${count === 1 ? "слушает" : "слушают"}`;
-}
-
 /** Вышла новая версия мода — видно сразу, а поставить можно в настройках. */
 function UpdatePill() {
   const update = useUpdate();
@@ -96,59 +88,25 @@ function UpdatePill() {
       onClick={() => openSettings("updates")}
       style={NO_DRAG}
       aria-label={`Вышла версия ${update!.version}: открыть обновления`}
-      className="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-brand px-3 text-[13px] font-semibold text-black transition-[filter] outline-none hover:brightness-110 focus-visible:ring-[3px] focus-visible:ring-brand-soft"
+      title={`Обновление ${update!.version}`}
+      className="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-brand px-2 text-[13px] font-semibold text-black transition-[filter] outline-none hover:brightness-110 focus-visible:ring-[3px] focus-visible:ring-brand-soft min-[640px]:px-3"
     >
       <Download className="size-4" aria-hidden />
-      <span className="whitespace-nowrap">Обновление {update!.version}</span>
-    </button>
-  );
-}
-
-/** Состояние комнаты справа в панели: как «Нет активных сборок» у Modrinth. Открывает колонку. */
-function RoomPill() {
-  const sync = useSync();
-  const shell = useShell();
-  const open = dockOpen(shell, wideWindow());
-  const live = !!sync.room && (sync.session === "connected" || sync.session === "reconnecting");
-  const tone = !live ? "idle" : sync.session === "reconnecting" ? "catching" : syncState(sync.room!).tone;
-  const label =
-    sync.session === "connecting"
-      ? "Подключаюсь"
-      : sync.session === "reconnecting"
-        ? "Переподключаюсь"
-        : live
-          ? `${sync.roomName ?? "Комната"} · ${listening(sync.room!.listeners.length)}`
-          : "Не в комнате";
-  return (
-    <button
-      type="button"
-      onClick={toggleDock}
-      aria-pressed={open}
-      aria-label={`${label}. ${open ? "Скрыть" : "Показать"} колонку комнаты`}
-      style={NO_DRAG}
-      className={cn(
-        "flex h-8 cursor-pointer items-center gap-2 rounded-full border px-3 text-[13px] font-semibold transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft",
-        live ? "border-brand/35 text-strong hover:bg-surface-4" : "border-surface-4 text-foreground hover:bg-surface-4 hover:text-strong",
-      )}
-    >
-      <SyncDot tone={tone} />
-      <span className="max-w-[220px] truncate">{label}</span>
-      <PanelRight className={cn("size-4", open ? "text-brand" : "text-muted-foreground")} aria-hidden />
+      <span className="hidden whitespace-nowrap min-[640px]:inline">Обновление {update!.version}</span>
     </button>
   );
 }
 
 /**
- * Верхняя панель окна, как у Modrinth App: знак слева над сайдбаром, «назад» и
- * «вперёд», где вы сейчас — и состояние комнаты справа. Вся панель — область
- * перетаскивания окна; кнопки окна остаются клиентскими, справа от неё.
+ * Верхняя панель окна с навигацией, поиском и доступом к возможностям мода.
+ * Свободное место перетаскивает окно, справа остаются системные кнопки.
  */
 export function TopBar() {
   const route = useRoute();
   const history = useHistoryState();
   const Icon = ICONS[route.section];
   return (
-    <header style={DRAG} className="flex h-12 items-center gap-2 pr-2 select-none">
+    <header style={DRAG} className="flex h-12 items-center gap-1 pr-2 select-none min-[560px]:gap-2">
       <button
         type="button"
         onClick={() => navigate("/")}
@@ -167,7 +125,7 @@ export function TopBar() {
           <ChevronRight className="size-4" />
         </RoundButton>
       </div>
-      <nav aria-label="Где вы" className="ml-2 flex min-w-0 items-center gap-2 text-[15px] font-semibold">
+      <nav aria-label="Где вы" className="ml-2 hidden min-w-0 items-center gap-2 text-[15px] font-semibold min-[560px]:flex">
         <Icon className="text-foreground size-[18px] shrink-0" aria-hidden />
         <span className="text-strong shrink-0">{route.title}</span>
         {route.detail && (
@@ -177,7 +135,7 @@ export function TopBar() {
           </>
         )}
       </nav>
-      <div className="min-w-4 flex-1" />
+      <div className="min-w-0 flex-1" />
       <button
         type="button"
         onClick={() => navigate("/search")}
@@ -189,7 +147,18 @@ export function TopBar() {
         <span className="truncate whitespace-nowrap">Поиск музыки</span>
       </button>
       <UpdatePill />
-      <RoomPill />
+      <button
+        type="button"
+        onClick={() => openSettings("features")}
+        style={NO_DRAG}
+        aria-label="Возможности"
+        aria-haspopup="dialog"
+        title="Возможности"
+        className="flex h-8 shrink-0 cursor-pointer items-center gap-2 rounded-full border border-surface-4 px-2 text-[13px] font-semibold whitespace-nowrap text-foreground transition-colors outline-none hover:bg-surface-4 hover:text-strong focus-visible:ring-[3px] focus-visible:ring-brand-soft min-[560px]:px-3"
+      >
+        <Sparkles className="size-4 text-brand" aria-hidden />
+        <span className="hidden min-[560px]:inline">Возможности</span>
+      </button>
     </header>
   );
 }
