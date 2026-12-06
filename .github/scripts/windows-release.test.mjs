@@ -59,8 +59,8 @@ test("increments the latest Windows version, embeds it, and selects only Windows
   git("tag", "mod-v1.2.9");
   git("tag", "mod-v1.2.10");
   git("tag", "mod-v1.2.99-beta");
-  git("tag", "android-v7.0.0");
-  commit("Android update", "android/version.properties", "7.0.1\n");
+  git("tag", "unrelated-v7.0.0");
+  commit("Update server deployment", "deploy/version.properties", "7.0.1\n");
   commit("Improve desktop playback", "mod/src/player.ts", "improved\n");
   commit("Docs only", "README.md", "updated\n");
   const { output, notes, embedded } = run();
@@ -71,7 +71,7 @@ test("increments the latest Windows version, embeds it, and selects only Windows
 
 test("does not re-release the same Windows source after porting an already published commit", (t) => {
   const { git, commit, run } = fixture(t);
-  git("switch", "-c", "android-app");
+  git("switch", "-c", "maintenance");
   const shipped = commit("Published desktop fix", "mod/src/player.ts", "fixed\n");
   git("tag", "mod-v1.2.1");
   git("switch", "main");
@@ -106,10 +106,10 @@ test("manual builds never publish and an explicit tag embeds its exact version",
   assert.equal(notes.trim(), "- Update shared playback");
 });
 
-test("starts from mod/VERSION if there are no Windows tags and never publishes Android branch pushes", (t) => {
+test("starts from mod/VERSION if there are no Windows tags and never publishes pushes outside main", (t) => {
   const { git, run } = fixture(t);
   git("tag", "-d", "mod-v1.2.0");
-  assert.equal(run("push", "branch", "android-app").output.publish, "false");
+  assert.equal(run("push", "branch", "maintenance").output.publish, "false");
   assert.equal(run().output.tag, "mod-v1.2.0");
 });
 

@@ -20,7 +20,7 @@ function isAncestor(older, newer) {
 }
 
 function changesSince(tag) {
-  // The first release carried forward from android-app may be a cherry-pick.
+  // A release from another branch may be carried forward as a cherry-pick.
   // Exclude patch-equivalent commits so the same change is not listed again.
   return gitLines("log", "--no-merges", "--format=- %s",
     ...(tag ? ["--right-only", "--cherry-pick", `${tag}...HEAD`] : ["HEAD"]), "--", ...paths);

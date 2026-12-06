@@ -182,9 +182,34 @@ export async function processBuild(build: AppBuild, options: ProcessOptions) {
   // всего 40 дБ, и на 1% ещё громко. С 0.001 диапазон 60 дБ: 1% ≈ −59 дБ.
   // Обратная формула (положение по усилению) — рядом, в состоянии плеера.
   const chunksDir = path.join(buildModdedDir, "app", "_next", "static", "chunks");
+  const chunks = (fs.readdirSync(chunksDir, { recursive: true }) as string[]).filter((file) => file.endsWith(".js"));
+  const sonataSource = "getMediaSource(e){let{entity:t,disableCache:a=!1}=e,";
+  const sonataBundles = chunks.filter((file) => fs.readFileSync(path.join(chunksDir, file), "utf8").includes(sonataSource));
+  if (sonataBundles.length !== 1) {
+    throw new Error(`Sonata: ожидался 1 файл с источником аудио, найдено ${sonataBundles.length}`);
+  }
+  const sonataFile = sonataBundles[0]!;
+  const sonataPath = path.join(chunksDir, sonataFile);
+  let sonataJs = fs.readFileSync(sonataPath, "utf8");
+  sonataJs = patch(
+    sonataJs, sonataFile, "альтернативный аудиопоток", sonataSource,
+    "getMediaSource(e){let t=this.ymsyncNativeMediaSource(e);return window.__ymsyncAudio?.resolve(e,t)??t}ymsyncNativeMediaSource(e){let{entity:t,disableCache:a=!1}=e,",
+  );
+  sonataJs = patch(
+    sonataJs, sonataFile, "нативный источник в кэше",
+    "return t.mediaSourceData.data}getFileInfoFromResource(",
+    "return window.__ymsyncAudio?.originalData(t.mediaSourceData.data)??t.mediaSourceData.data}getFileInfoFromResource(",
+  );
+  sonataJs = patch(
+    sonataJs, sonataFile, "не отправлять адрес замены в телеметрию",
+    "beforeMediaHandler(e){if(!e||t9(e))return;let{mediaSourceData:t}=e;",
+    "beforeMediaHandler(e){if(!e||t9(e))return;let{mediaSourceData:t}=e;if(window.__ymsyncAudio&&window.__ymsyncAudio.originalData(t?.data)!==t?.data)return;",
+  );
+  fs.writeFileSync(sonataPath, sonataJs);
+  log(`✔️   Подключена замена аудио в Sonata`);
+
   const volumeCurve = /Math\.pow\(\.01,1-(\w+)\);return (\w+)>\.01\?\2:0/g;
-  const volumeChunks = (fs.readdirSync(chunksDir, { recursive: true }) as string[])
-    .filter((file) => file.endsWith(".js"))
+  const volumeChunks = chunks
     .filter((file) => fs.readFileSync(path.join(chunksDir, file), "utf8").search(volumeCurve) !== -1);
   if (volumeChunks.length !== 1) {
     throw new Error(`кривая громкости: ожидался 1 файл в _next/static/chunks, найдено ${volumeChunks.length}`);
