@@ -116,7 +116,9 @@ test("does not commit an alternate source when the user joins a room while it is
 
 test("loads confirmed RKN audio while the native file is unavailable and identifies the actual playing source", async () => {
   const { entity } = fixture();
-  const replacement = createAudioReplacement(() => true, () => undefined, async () => true, () => rkn);
+  const replacement = createAudioReplacement(() => true, () => undefined, async () => {
+    throw new Error("archive-only playback must not wait for HEAD");
+  }, () => rkn);
   const neverResolveNative = () => { throw new Error("native file is unavailable"); };
   const source = await replacement.resolve({ entity }, neverResolveNative, (data) => ({
     type: "downloadInfoSource",
@@ -132,7 +134,7 @@ test("loads confirmed RKN audio while the native file is unavailable and identif
   expect(playingArchive(rkn, { ...active, currentSrc: alternate })).toBeUndefined();
 });
 
-test("keeps native audio for a playable RKN-listed track and falls back when the archive cannot load", async () => {
+test("keeps native audio for a playable RKN-listed track and falls back when creating the archive source fails", async () => {
   const { source, entity } = fixture();
   const blockedLookup = () => rkn;
   const normal = createAudioReplacement(() => true, () => undefined, async () => true, blockedLookup);
@@ -141,7 +143,6 @@ test("keeps native audio for a playable RKN-listed track and falls back when the
   const makeSource = () => { throw new Error("archive source should not be constructed"); };
   expect(await normal.resolve({ entity: available }, native, makeSource)).toBe(source);
 
-  const failed = createAudioReplacement(() => true, () => undefined, async () => false, blockedLookup);
-  expect(await failed.resolve({ entity }, native, makeSource)).toBe(source);
-  expect(failed.archiveFor(source.data)).toBeUndefined();
+  expect(await normal.resolve({ entity }, native, makeSource)).toBe(source);
+  expect(normal.archiveFor(source.data)).toBeUndefined();
 });

@@ -45,21 +45,20 @@ export function createAudioReplacement(
     if (ids.length === 0) return native();
 
     // Archive-only tracks have no playable native URL.
-    const blocked = meta?.available !== true ? blockedArchive(ids) : undefined;
+    const blocked = meta?.available !== true || track.ymsyncArchiveWave === true ? blockedArchive(ids) : undefined;
     if (blocked && makeSource) {
       try {
-        if (await probe(blocked.url) && allowed() && blockedArchive(ids)?.url === blocked.url) {
-          const data: StreamData = { trackId: meta?.id ?? ids[0], quality: "nq", codec: blocked.codec, transport: "raw", urls: [blocked.url] };
-          const replacement = makeSource(data);
-          Object.defineProperty(replacement, "getQueryParamsString", { value: () => "" });
-          replacements.set(data, { archive: blocked });
-          entity.mediaSourceData = replacement;
-          return replacement;
-        }
+        // These URLs are restricted to the indexed archive files. Let Sonata
+        // open the audio directly and handle media errors on its normal reload.
+        const data: StreamData = { trackId: meta?.id ?? ids[0], quality: "nq", codec: blocked.codec, transport: "raw", urls: [blocked.url] };
+        const replacement = makeSource(data);
+        Object.defineProperty(replacement, "getQueryParamsString", { value: () => "" });
+        replacements.set(data, { archive: blocked });
+        entity.mediaSourceData = replacement;
+        return replacement;
       } catch {
-        // Continue through the normal Sonata error handling.
+        return native();
       }
-      return native();
     }
 
     const source = await native();
