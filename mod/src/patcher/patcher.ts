@@ -193,20 +193,73 @@ export async function processBuild(build: AppBuild, options: ProcessOptions) {
   let sonataJs = fs.readFileSync(sonataPath, "utf8");
   sonataJs = patch(
     sonataJs, sonataFile, "альтернативный аудиопоток", sonataSource,
-    "getMediaSource(e){let t=this.ymsyncNativeMediaSource(e);return window.__ymsyncAudio?.resolve(e,t)??t}ymsyncNativeMediaSource(e){let{entity:t,disableCache:a=!1}=e,",
+    "getMediaSource(e){let t=()=>this.ymsyncNativeMediaSource(e);return window.__ymsyncAudio?.resolve(e,t,e=>new aq({data:e,loadingTime:performance.now()}))??t()}ymsyncNativeMediaSource(e){let{entity:t,disableCache:a=!1}=e,",
   );
   sonataJs = patch(
     sonataJs, sonataFile, "нативный источник в кэше",
     "return t.mediaSourceData.data}getFileInfoFromResource(",
-    "return window.__ymsyncAudio?.originalData(t.mediaSourceData.data)??t.mediaSourceData.data}getFileInfoFromResource(",
+    "return window.__ymsyncAudio?window.__ymsyncAudio.originalData(t.mediaSourceData.data):t.mediaSourceData.data}getFileInfoFromResource(",
   );
   sonataJs = patch(
     sonataJs, sonataFile, "не отправлять адрес замены в телеметрию",
     "beforeMediaHandler(e){if(!e||t9(e))return;let{mediaSourceData:t}=e;",
     "beforeMediaHandler(e){if(!e||t9(e))return;let{mediaSourceData:t}=e;if(window.__ymsyncAudio&&window.__ymsyncAudio.originalData(t?.data)!==t?.data)return;",
   );
+  sonataJs = patch(
+    sonataJs, sonataFile, "доступность архивного трека в плеере",
+    'get isAvailable(){return!!("available"in this.entityData.meta&&this.entityData.meta.available)}',
+    'get isAvailable(){return!!("available"in this.entityData.meta&&this.entityData.meta.available)||!!window.__ymsyncAudio?.isArchivedTrack(this.entityData.meta)}',
+  );
+  sonataJs = patch(
+    sonataJs, sonataFile, "добавление архива в Мою волну",
+    "function ew(e){let{sequence:t,batchId:a,radioSessionId:r,additional:i}=e,s=[];",
+    "function ew(e){let{sequence:t,batchId:a,radioSessionId:r,additional:i,contextData:l}=e,s=[];",
+  );
+  sonataJs = patch(
+    sonataJs, sonataFile, "очередь Моей волны с архивом",
+    "fromCurrentContext:!0,wasPlayed:!1});return s}class eD",
+    "fromCurrentContext:!0,wasPlayed:!1});return window.__ymsyncAudio?.addToWave(s,l,a)??s}class eD",
+  );
+  for (const sequence of [
+    "ew({batchId:a,sequence:r,radioSessionId:i,additional:t",
+    "ew({batchId:t,sequence:i,radioSessionId:r,additional:a",
+    "ew({batchId:t,sequence:a,radioSessionId:r,additional:e",
+  ]) {
+    sonataJs = patch(sonataJs, sonataFile, "контекст Моей волны", sequence, sequence + ",contextData:this.contextData");
+  }
+  sonataJs = patch(
+    sonataJs, sonataFile, "локальные треки вне запроса Моей волны",
+    "eN(a.value.map(e=>ey(e.entity)),i.value,r.value):eC(",
+    "eN(a.value.map(e=>e.entity.data.ymsyncArchiveWave?null:ey(e.entity)),i.value,r.value):eC(",
+  );
+  sonataJs = patch(
+    sonataJs, sonataFile, "локальные треки вне следующих рекомендаций",
+    "eC(e.slice(r,r+2))",
+    "eC(e.slice(r,r+2).filter(Boolean))",
+  );
+  sonataJs = patch(
+    sonataJs, sonataFile, "локальные треки вне истории рекомендаций",
+    "a.filter(e=>!eS(e.entity)).map(e=>ey(e.entity))",
+    "a.filter(e=>!e.entity.data.ymsyncArchiveWave&&!eS(e.entity)).map(e=>ey(e.entity))",
+  );
   fs.writeFileSync(sonataPath, sonataJs);
   log(`✔️   Подключена замена аудио в Sonata`);
+
+  const trackMapper = 'isAvailable:!!(null==e?void 0:e.available),isRemoved:(null==e?void 0:e.error)==="not-found"';
+  const trackBundles = chunks.filter((file) => fs.readFileSync(path.join(chunksDir, file), "utf8").includes(trackMapper));
+  if (trackBundles.length !== 3) {
+    throw new Error(`Модель трека: ожидалось 3 файла, найдено ${trackBundles.length}`);
+  }
+  for (const file of trackBundles) {
+    const filePath = path.join(chunksDir, file);
+    let js = fs.readFileSync(filePath, "utf8");
+    js = patch(js, file, "воспроизведение трека из архива", trackMapper,
+      'isAvailable:!!e.available||!!window.__ymsyncAudio?.isArchivedTrack(e),isRemoved:e.error==="not-found"');
+    js = patch(js, file, "только подтверждённая блокировка трека из архива",
+      "disclaimers:e.disclaimers,type:e.type,pubDate:e.pubDate",
+      "disclaimers:window.__ymsyncAudio?.trackDisclaimers(e)??e.disclaimers,type:e.type,pubDate:e.pubDate");
+    fs.writeFileSync(filePath, js);
+  }
 
   const volumeCurve = /Math\.pow\(\.01,1-(\w+)\);return (\w+)>\.01\?\2:0/g;
   const volumeChunks = chunks

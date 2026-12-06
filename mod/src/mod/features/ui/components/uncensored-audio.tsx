@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Button } from "@ui/components/ui/button";
 import { Input } from "@ui/components/ui/input";
 import { PanelSection, StoredSwitch } from "@ui/components/ui/setting-row";
-import { audioUrl, ENABLED_KEY, MANUAL_KEY, manualAudio, trackId } from "../../uncensored-audio/catalog";
+import { audioUrl, ENABLED_KEY, MANUAL_KEY, WAVE_KEY, manualAudio, trackId } from "../../uncensored-audio/catalog";
 
 export function UncensoredAudio() {
   const trackField = useId();
@@ -56,7 +56,9 @@ export function UncensoredAudio() {
   return (
     <PanelSection title="Без цензуры">
       <StoredSwitch storageKey={ENABLED_KEY} fallback={false} title="Подменять аудио"
-        hint="Использует список FckCensorData и ручные замены. Применяется при запуске трека вне комнаты." />
+        hint="Использует FckCensorData, архив треков РКН и ручные замены. Работает вне комнаты." />
+      <StoredSwitch storageKey={WAVE_KEY} fallback={true} title="Добавлять треки РКН в Мою волну"
+        hint="Когда включена подмена аудио, добавляет по одному треку из архива между рекомендациями." />
       <form className="flex flex-col gap-2 border-t border-surface-4 pt-3" onSubmit={add}>
         <label className="text-sm" htmlFor={trackField}>ID или ссылка на трек</label>
         <Input id={trackField} value={track} onChange={(event) => setTrack(event.target.value)} />

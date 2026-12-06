@@ -1,8 +1,19 @@
 const DATA_ROOT = "https://raw.githubusercontent.com/Hazzz895/FckCensorData/refs/heads/main/";
 export const CATALOG_URL = DATA_ROOT + "list_v2.json";
 const AUDIO_ROOT = DATA_ROOT + "tracks/";
+const VOLNA_ROOT = "https://raw.githubusercontent.com/Kamilhik/Volna-Uncensored-Data/main/";
+export const VOLNA_CATALOG_URL = VOLNA_ROOT + "catalog.json";
+export const RKN_INDEX_URL = VOLNA_ROOT + "rkn-index.json";
 export const ENABLED_KEY = "uncensoredAudio/enabled";
 export const MANUAL_KEY = "uncensoredAudio/manual";
+export const WAVE_KEY = "uncensoredAudio/wave";
+export const RKN_DISCLAIMER = "modal:65256e7f0ec8594f3459e3fa";
+
+export type ArchiveAudio = {
+  url: string;
+  kind: "fckcensor" | "rkn" | "manual";
+  codec: "mp3" | "aac";
+};
 
 export function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -90,6 +101,34 @@ export function catalogAudio(value: unknown): Map<string, string> {
         }
       }
     }
+  }
+  return entries;
+}
+
+export function rknAudio(index: unknown, catalog: unknown): Map<string, ArchiveAudio> {
+  const indexTracks = record(index)?.tracks;
+  const catalogTracks = record(catalog)?.tracks;
+  if (!Array.isArray(indexTracks) || !Array.isArray(catalogTracks)) throw new Error("Неверный формат архива РКН");
+
+  const confirmed = new Set(indexTracks.flatMap((entry) => {
+    const track = record(entry);
+    const id = numericId(track?.id);
+    return id && track?.available === false && track.audio &&
+      Array.isArray(track.disclaimers) && track.disclaimers.includes(RKN_DISCLAIMER) ? [id] : [];
+  }));
+  const entries = new Map<string, ArchiveAudio>();
+  for (const entry of catalogTracks) {
+    const track = record(entry);
+    const id = numericId(track?.id);
+    if (!id || !confirmed.has(id) || track?.synthetic !== false) continue;
+
+    const url = audioUrl(track.url);
+    if (!url || !url.endsWith("/tracks/" + id)) continue;
+    const root = url.slice(0, -"tracks/".length - id.length);
+    if (root !== AUDIO_ROOT.slice(0, -"tracks/".length) && root !== VOLNA_ROOT &&
+      !/^https:\/\/raw\.githubusercontent\.com\/fcensor-data\/FkCensorData_\d{2}\/(?:refs\/heads\/)?main\/$/.test(root)) continue;
+
+    entries.set(id, { url, kind: "rkn", codec: track.codec === "aac" ? "aac" : "mp3" });
   }
   return entries;
 }

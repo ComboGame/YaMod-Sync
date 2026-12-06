@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Toaster } from "@ui/components/ui/sonner";
+import { ArchiveNowPlaying } from "@ui/components/archive-now-playing";
 import { onUpdate } from "@ui/hooks/use-update";
 import { SyncDot, syncState } from "@ui/components/sync/now-playing";
 import { useSync } from "@ui/hooks/use-sync";
@@ -182,6 +183,7 @@ export default function App() {
 
   return (
     <>
+      <ArchiveNowPlaying />
       {slot.host && (
         <ShadowPortal host={slot.host}>{modrinth ? <RailButtons /> : <Trigger collapsed={slot.collapsed} />}</ShadowPortal>
       )}
