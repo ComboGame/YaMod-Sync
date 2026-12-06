@@ -77,18 +77,38 @@ function canPrepare(player: Player, current: Pair, next: Pair): boolean {
     isMusic(current) && isMusic(next) && current.entity !== next.entity && current.entity.data.meta.id !== next.entity.data.meta.id;
 }
 
+function standby(player: Player) {
+  return player.currentMediaPlayer === player.firstMediaPlayer ? player.secondMediaPlayer : player.firstMediaPlayer;
+}
+
+function pauseStandby(player: Player) {
+  if (player.isCrossing.value) return;
+  const audio = standby(player).currentAudioElement.value;
+  const graph = graphs.get(audio);
+  if (graph) {
+    const now = graph.context.currentTime;
+    graph.gain.cancelScheduledValues(now);
+    graph.gain.setValueAtTime(0, now);
+  }
+  if (!audio.paused) audio.pause();
+}
+
 function prepareNext(candidate: Prepared) {
   const { player, alternative, next } = candidate;
   candidate.loading = true;
+  pauseStandby(player);
   void alternative.preloadSrc({ entity: next.entity, bufferGoal: 6 }).then(() => {
     if (prepared !== candidate || player.currentMediaPlayer === alternative || player.isCrossing.value) return;
+    pauseStandby(player);
     const source = next.entity.mediaSourceData;
     const audio = alternative.currentAudioElement.value;
-    // Sonata preloads buffered formats itself. A raw stream can also be queued in
-    // the idle element, so its first bytes are available at the album boundary.
-    if (source?.data?.transport === "raw" && source.src && audio.paused &&
-        audio.getAttribute("src") !== source.src) {
+    if (source?.data?.transport === "raw" && source.src && audio.getAttribute("src") !== source.src) {
+      // The idle element stays silent even if replacing an ended source wakes it.
+      audio.autoplay = false;
       audio.preload = "auto";
+      audio.addEventListener("playing", () => {
+        if (player.currentMediaPlayer !== alternative && player.crossOutMediaPlayer !== alternative) audio.pause();
+      }, { once: true });
       audio.src = source.src;
     }
     candidate.ready = true;
@@ -152,6 +172,7 @@ function arm(player: Player, current: Pair, next: Pair | null, forward: () => vo
   if (!next || !canPrepare(player, current, next)) {
     prepared = undefined;
     retainAnalyses();
+    pauseStandby(player);
     return;
   }
   const gapless = settings.gapless && isContinuousPair(current.entity.data.meta, next.entity.data.meta);
@@ -160,7 +181,7 @@ function arm(player: Player, current: Pair, next: Pair | null, forward: () => vo
     retainAnalyses();
     return;
   }
-  const alternative = player.currentMediaPlayer === player.firstMediaPlayer ? player.secondMediaPlayer : player.firstMediaPlayer;
+  const alternative = standby(player);
   const existing = prepared;
   const candidate = existing?.player === player && existing.current.entity === current.entity &&
     existing.next.entity === next.entity && existing.alternative === alternative && existing.gapless === gapless
@@ -175,6 +196,7 @@ function arm(player: Player, current: Pair, next: Pair | null, forward: () => vo
     const audio = player.currentAudioElement.value;
     if (prepared !== candidate || !canPrepare(player, current, next) || player.currentContextEntityPair?.entity !== current.entity) {
       player.ticker.clearInterval();
+      pauseStandby(player);
       return;
     }
     if (candidate.requested || player.isCrossing.value || player.currentMediaPlayer.state.status.value !== "playing" ||
@@ -206,6 +228,7 @@ function start(player: Player, change: Change, automatic: boolean): Promise<void
   if (candidate.gapless) {
     player.stopCrossing();
     player.swapCurrentMediaPlayer();
+    resetSlot(player.currentMediaPlayer);
     return player.currentMediaPlayer.play({ entity: candidate.next.entity });
   }
   const fade = candidate.fade;
@@ -269,6 +292,11 @@ function start(player: Player, change: Change, automatic: boolean): Promise<void
   });
 }
 
+function resetSlot(slot: Slot) {
+  const graph = graphs.get(slot.currentAudioElement.value);
+  if (graph) reset(graph);
+}
+
 export const transitions = {
   arm,
   start,
@@ -277,10 +305,8 @@ export const transitions = {
     active.delete(player);
     cleanup?.();
   },
-  resetSlot(slot: Slot) {
-    const graph = graphs.get(slot.currentAudioElement.value);
-    if (graph) reset(graph);
-  },
+  resetSlot,
+  pauseStandby,
   observeSource(entity: Entity, source: TransitionSource, raw: RawSource) {
     sources.set(entity, { source, raw });
     analyze(entity);
