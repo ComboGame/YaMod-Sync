@@ -1,9 +1,9 @@
 export const KEY = "audio/format";
 export const formats = {
-  aac: ["Среднее", "AAC · 256 кбит/с"],
-  mp3: ["Высокое", "MP3 · 320 кбит/с"],
-  flac: ["FLAC", "Без потерь · ≈ 1 000 кбит/с"],
-  native: ["Как в Яндекс Музыке", "Настройки плеера"],
+  native: ["Авто", "Яндекс"],
+  aac: ["AAC", "256 кбит/с"],
+  mp3: ["MP3", "320 кбит/с"],
+  flac: ["FLAC", "Без потерь"],
 } as const;
 export type Format = keyof typeof formats;
 

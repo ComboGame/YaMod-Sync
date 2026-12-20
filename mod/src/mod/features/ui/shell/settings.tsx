@@ -13,7 +13,6 @@ import { Playground } from "@ui/components/playground";
 import { IPChecker } from "@ui/components/ip-checker";
 import { FontChanger } from "@ui/components/font-changer";
 import { Devtools } from "@ui/components/devtools";
-import { AutoBestQuality } from "@ui/components/auto-best-quality";
 import { DiscordRPC } from "@ui/components/discord-rpc";
 import { TransitionSettings } from "@ui/components/transition-settings";
 import { UncensoredAudio } from "@ui/components/uncensored-audio";
@@ -153,7 +152,6 @@ function FeaturesScreen() {
       <UncensoredAudio />
       <DiscordRPC />
       <TransitionSettings />
-      <AutoBestQuality />
       <AutoLiker />
     </div>
   );
