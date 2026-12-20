@@ -22,7 +22,7 @@ export function TransitionSettings() {
   return (
     <PanelSection title="Переходы между треками" description="Для личного прослушивания.">
       <StoredSwitch storageKey={CROSSFADE_KEY} fallback={false} title="Кроссфейд"
-        hint="Конец одного трека затухает, пока начинается следующий." />
+        hint="Треки плавно сменяют друг друга. По кнопке «Далее» переход короче, до 1,5 с." />
       <div className="border-t border-surface-4 py-3">
         <div className="mb-1 flex justify-between gap-3 text-sm text-strong">
           <label htmlFor={id}>Длительность кроссфейда</label>
@@ -39,7 +39,7 @@ export function TransitionSettings() {
       <StoredSwitch storageKey={GAPLESS_KEY} fallback={true} title="Бесшовные альбомы"
         hint="Последовательные треки одного диска идут стык в стык." />
       <StoredSwitch storageKey={AUTOMIX_KEY} fallback={false} title="Automix"
-        hint="Подбирает переход по ритму. Для остальных пар используется кроссфейд, если он включён." />
+        hint="Сводит треки по ритму. Если темп не подходит, плавно смешивает их на заданное время." />
     </PanelSection>
   );
 }
