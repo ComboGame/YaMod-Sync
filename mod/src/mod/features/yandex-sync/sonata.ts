@@ -15,6 +15,7 @@
 // Треки передаются как {type: "unloaded", meta: {id}}: метаданные плеер подтянет сам.
 
 import { playingArchive } from "../uncensored-audio/playback";
+import { describeStream } from "../auto-best-quality/model";
 
 export type TrackRef = {
   track_id: string;
@@ -224,6 +225,18 @@ function activeMusicSource() {
   } catch {
     return null;
   }
+}
+
+export function currentStreamFormat() {
+  const active = activeMusicSource();
+  const source = active?.entity.mediaSourceData;
+  const audio = active?.audio;
+  if (!audio || audio.paused || audio.ended || audio.readyState < 2 || !audio.currentSrc) return;
+  try {
+    if (source?.src && sourceWithoutFragment(source.src) === sourceWithoutFragment(audio.currentSrc)) {
+      return describeStream(source.data);
+    }
+  } catch { /* Источник уже сменился. */ }
 }
 
 export function observeLocalArchive() {

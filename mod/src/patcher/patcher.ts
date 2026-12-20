@@ -14,7 +14,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const __projectRoot = path.resolve(__dirname, "..", "..");
 
-/** Версия Electron, на которой собрана Яндекс Музыка 5.113.2. */
+/** Версия Electron, на которой собрана Яндекс Музыка 5.132.0. */
 const ELECTRON_VERSION = "38.2.2";
 
 const MOD_PRODUCT_NAME = "Яндекс Музыка Sync";
@@ -193,19 +193,43 @@ export async function processBuild(build: AppBuild, options: ProcessOptions) {
   const sonataFile = sonataBundles[0]!;
   const sonataPath = path.join(chunksDir, sonataFile);
   let sonataJs = fs.readFileSync(sonataPath, "utf8");
+  // Штатные ограничения аккаунта и превью выполняются до выбора формата.
+  sonataJs = patch(sonataJs, sonataFile, "настройка качества после проверки аккаунта",
+    "let ec=(0,R.useCallback)(()=>{if(!v.isAuthorized||E.isFreeDesktopUser",
+    "let ec=(0,R.useCallback)((best=!1)=>{if(!v.isAuthorized||E.isFreeDesktopUser");
+  sonataJs = patch(sonataJs, sonataFile, "предпочтение высокого качества",
+    "if(E.isFreeWebUser)return t0.e.EFFICIENT;let e=C.get(sf.c.YmPlayerQuality);",
+    "if(E.isFreeWebUser)return t0.e.EFFICIENT;if(best)return t0.e.HIGH_QUALITY;let e=C.get(sf.c.YmPlayerQuality);");
+  sonataJs = patch(sonataJs, sonataFile, "применение качества без перезагрузки окна",
+    "s||(z.setQuality(ec()),d.setQuality(ec()))",
+    "if(!s){const apply=best=>{const value=ec(best);z.setQuality(value);d.setQuality(value)};if(window.__ymsyncQuality)return window.__ymsyncQuality.bind(apply);apply(!1)}");
+  // Передаём предпочтение на один запрос. Параллельная предзагрузка использует свой список.
+  for (const [method, end, items, nativeQuality, count] of [
+    ["getMediaSource", "async getFileInfoBatchRequest(", "[e.entity]", "entity:e.entity", 6],
+    ["getMediaSourceBatch", "createMediaSource(e){", "e.entities", "entities:e.entities", 3],
+  ] as const) {
+    const start = method === "getMediaSource" ? "async " + sonataSource : "async getMediaSourceBatch(e){let t,a,{entities:r}=e";
+    const offset = sonataJs.indexOf(start);
+    const limit = sonataJs.indexOf(end, offset);
+    if (offset < 0 || limit < 0) throw new Error(`Sonata: отсутствует ${method}`);
+    const body = sonataJs.slice(offset, limit);
+    const scoped = patch(body, sonataFile, method, "this.codecs", "selectedCodecs", count)
+      .replace(`async ${method}(e){`, `async ${method}(e){const run=selectedCodecs=>this.ymsyncFormat${method}(e,selectedCodecs);return window.__ymsyncQuality?.request(${items},this.codecs,(0,iM.i)({productQuality:this.mediaConfigController.quality.value,${nativeQuality}}),run)??run(this.codecs)}async ymsyncFormat${method}(e,selectedCodecs){`);
+    sonataJs = patch(sonataJs, sonataFile, method, body, scoped);
+  }
   sonataJs = patch(
-    sonataJs, sonataFile, "альтернативный аудиопоток", sonataSource,
-    "getMediaSource(e){let t=()=>this.ymsyncNativeMediaSource(e),a=window.__ymsyncAudio?.resolve(e,t,e=>new aq({data:e,loadingTime:performance.now()}))??t();return window.__ymsyncTransitions?a.then(t=>(window.__ymsyncTransitions.observeSource(e.entity,t,t=>this.getFileInfoFromResource({trackId:e.entity.data.meta.id,quality:t,transports:[aF.o.RAW],codecs:[\"mp3\"]})),t)):a}ymsyncNativeMediaSource(e){let{entity:t,disableCache:a=!1}=e,",
+    sonataJs, sonataFile, "альтернативный аудиопоток", "async getMediaSource(e){const run=selectedCodecs=>",
+    "async getMediaSource(e){let t=()=>this.ymsyncNativeMediaSource(e),a=window.__ymsyncAudio?.resolve(e,t,e=>new tG({data:e,loadingTime:performance.now()}))??t();return window.__ymsyncTransitions?a.then(t=>(window.__ymsyncTransitions.observeSource(e.entity,t,t=>this.getFileInfoFromResource({trackId:e.entity.data.meta.id,quality:t,transports:[tW.o.RAW],codecs:[\"mp3\"]})),t)):a}async ymsyncNativeMediaSource(e){const run=selectedCodecs=>",
   );
   sonataJs = patch(
     sonataJs, sonataFile, "нативный источник в кэше",
-    "return t.mediaSourceData.data}getFileInfoFromResource(",
-    "return window.__ymsyncAudio?window.__ymsyncAudio.originalData(t.mediaSourceData.data):t.mediaSourceData.data}getFileInfoFromResource(",
+    "return t.mediaSourceData.data}async getFileInfoFromResourceRequest(",
+    "{const data=window.__ymsyncAudio?window.__ymsyncAudio.originalData(t.mediaSourceData.data):t.mediaSourceData.data;return data&&window.__ymsyncQuality?.cached(data)===false?void 0:data}}async getFileInfoFromResourceRequest(",
   );
   sonataJs = patch(
     sonataJs, sonataFile, "не отправлять адрес замены в телеметрию",
-    "beforeMediaHandler(e){if(!e||t9(e))return;let{mediaSourceData:t}=e;",
-    "beforeMediaHandler(e){if(!e||t9(e))return;let{mediaSourceData:t}=e;if(window.__ymsyncAudio&&window.__ymsyncAudio.originalData(t?.data)!==t?.data)return;",
+    "beforeMediaHandler(e){if(!e||aF(e))return;let{mediaSourceData:t}=e;",
+    "beforeMediaHandler(e){if(!e||aF(e))return;let{mediaSourceData:t}=e;if(window.__ymsyncAudio&&window.__ymsyncAudio.originalData(t?.data)!==t?.data)return;",
   );
   sonataJs = patch(
     sonataJs, sonataFile, "доступность архивного трека в плеере",
@@ -214,45 +238,45 @@ export async function processBuild(build: AppBuild, options: ProcessOptions) {
   );
   sonataJs = patch(
     sonataJs, sonataFile, "добавление архива в Мою волну",
-    "function ew(e){let{sequence:t,batchId:a,radioSessionId:r,additional:i}=e,s=[];",
-    "function ew(e){let{sequence:t,batchId:a,radioSessionId:r,additional:i,contextData:l}=e,s=[];",
+    "function eB(e){let{sequence:t,batchId:a,radioSessionId:r,additional:i}=e,s=[];",
+    "function eB(e){let{sequence:t,batchId:a,radioSessionId:r,additional:i,contextData:l}=e,s=[];",
   );
   sonataJs = patch(
     sonataJs, sonataFile, "очередь Моей волны с архивом",
-    "fromCurrentContext:!0,wasPlayed:!1});return s}class eD",
-    "fromCurrentContext:!0,wasPlayed:!1});return window.__ymsyncAudio?.addToWave(s,l,a)??s}class eD",
+    "fromCurrentContext:!0,wasPlayed:!1});return s}class eU",
+    "fromCurrentContext:!0,wasPlayed:!1});return window.__ymsyncAudio?.addToWave(s,l,a)??s}class eU",
   );
   for (const sequence of [
-    "ew({batchId:a,sequence:r,radioSessionId:i,additional:t",
-    "ew({batchId:t,sequence:i,radioSessionId:r,additional:a",
-    "ew({batchId:t,sequence:a,radioSessionId:r,additional:e",
+    "eB({batchId:a,sequence:r,radioSessionId:i,additional:t",
+    "eB({batchId:t,sequence:a,radioSessionId:s,additional:i",
+    "eB({batchId:t,sequence:a,radioSessionId:r,additional:e",
   ]) {
     sonataJs = patch(sonataJs, sonataFile, "контекст Моей волны", sequence, sequence + ",contextData:this.contextData");
   }
   sonataJs = patch(
     sonataJs, sonataFile, "локальные треки вне запроса Моей волны",
-    "eN(a.value.map(e=>ey(e.entity)),i.value,r.value):eC(",
-    "eN(a.value.map(e=>e.entity.data.ymsyncArchiveWave?null:ey(e.entity)),i.value,r.value):eC(",
+    "eK(a.value.map(e=>eE(e.entity)),i.value,r.value):eO(",
+    "eK(a.value.map(e=>e.entity.data.ymsyncArchiveWave?null:eE(e.entity)),i.value,r.value):eO(",
   );
   sonataJs = patch(
     sonataJs, sonataFile, "локальные треки вне следующих рекомендаций",
-    "eC(e.slice(r,r+2))",
-    "eC(e.slice(r,r+2).filter(Boolean))",
+    "eO(e.slice(r,r+2))",
+    "eO(e.slice(r,r+2).filter(Boolean))",
   );
   sonataJs = patch(
     sonataJs, sonataFile, "локальные треки вне истории рекомендаций",
-    "a.filter(e=>!eS(e.entity)).map(e=>ey(e.entity))",
-    "a.filter(e=>!e.entity.data.ymsyncArchiveWave&&!eS(e.entity)).map(e=>ey(e.entity))",
+    "a.filter(e=>!eT(e.entity)).map(e=>eE(e.entity))",
+    "a.filter(e=>!e.entity.data.ymsyncArchiveWave&&!eT(e.entity)).map(e=>eE(e.entity))",
   );
   sonataJs = patch(sonataJs, sonataFile, "два штатных аудиоэлемента для переходов",
-    'R=c.checkExperiment(iT.z.WebNextCrossMediaPlayer,"on")', "R=!0");
+    'V=u.checkExperiment(sc.z.WebNextCrossMediaPlayer,"on")', "V=!0");
   sonataJs = patch(sonataJs, sonataFile, "лайки аккаунта для архива в Моей волне",
-    "K.isCrossfadeEnabled.value=t},[K,d,A,R]),(0,O.useEffect)(()=>{(0,ir.Bx)(A,ss)",
-    "K.isCrossfadeEnabled.value=t},[K,d,A,R]),(0,O.useEffect)(()=>{window.__ymsyncAudio?.updateLibrary(y.isAuthorized?h:void 0)},[h,y.isAuthorized]),(0,O.useEffect)(()=>{(0,ir.Bx)(A,ss)");
+    "z.isCrossfadeEnabled.value=t},[z,d,C,V]),(0,R.useEffect)(()=>{(0,iX.Bx)(C,s3)",
+    "z.isCrossfadeEnabled.value=t},[z,d,C,V]),(0,R.useEffect)(()=>{window.__ymsyncAudio?.updateLibrary(v.isAuthorized?c:void 0)},[c,v.isAuthorized]),(0,R.useEffect)(()=>{(0,iX.Bx)(C,s3)");
   sonataJs = patch(sonataJs, sonataFile, "плавная громкость через Web Audio",
-    "crossFadeConfig:{useVolumeForAudioEffect:!H,", "crossFadeConfig:{useVolumeForAudioEffect:!1,");
+    "crossFadeConfig:{useVolumeForAudioEffect:!$,", "crossFadeConfig:{useVolumeForAudioEffect:!1,");
   sonataJs = patch(sonataJs, sonataFile, "уровень переходов отдельно от громкости плеера",
-    "config:{useVolumeForAudioEffect:!H},variables:", "config:{useVolumeForAudioEffect:!1},variables:");
+    "config:{useVolumeForAudioEffect:!$},variables:", "config:{useVolumeForAudioEffect:!1},variables:");
   sonataJs = patch(sonataJs, sonataFile, "выход регулятора переходов",
     "this.gainNode=this.context.createGain(),this.preamp=",
     "this.gainNode=this.context.createGain(),this.ymsyncGainOutput=window.__ymsyncTransitions?.attachGraph(this.audioElement,this.context,this.gainNode)??this.gainNode,this.preamp=");
@@ -295,7 +319,7 @@ export async function processBuild(build: AppBuild, options: ProcessOptions) {
   // по промежуточному снимку, пока в резервном плеере ждёт B.
   coreJs = patch(coreJs, coreFile, "целостный снимок очереди при смене трека",
     "nextEntityHandler(){let e=this.queueState.currentEntity.value,t=this.queueState.nextEntity.value;",
-    "nextEntityHandler(){if(window.__ymsyncTransitions){queueMicrotask(()=>{let e=this.queueState.currentEntity.value,t=this.queueState.nextEntity.value,r=this.currentMediaPlayer.value;if(e&&et(r)&&r.currentContextEntityPair?.entity===e.entity)r.startTimeTracking(e,t)});return}let e=this.queueState.currentEntity.value,t=this.queueState.nextEntity.value;");
+    "nextEntityHandler(){if(window.__ymsyncTransitions){queueMicrotask(()=>{let e=this.queueState.currentEntity.value,t=this.queueState.nextEntity.value,r=this.currentMediaPlayer.value;if(e&&eo(r)&&r.currentContextEntityPair?.entity===e.entity)r.startTimeTracking(e,t)});return}let e=this.queueState.currentEntity.value,t=this.queueState.nextEntity.value;");
   coreJs = patch(coreJs, coreFile, "переход при смене трека",
     "play(e){let{prevContextEntityPair:t,currentContextEntityPair:r,nextContextEntityPair:i}=e;if(this.currentContextEntityPair=r,",
     "play(e){let{prevContextEntityPair:t,currentContextEntityPair:r,nextContextEntityPair:i}=e;if(window.__ymsyncTransitions){this.currentContextEntityPair=r;this.nextContextEntityPair=i??null;let a=window.__ymsyncTransitions.start(this,e,r.lastChangeMethod===s.AUTO_MOVE_FORWARD);this.startTimeTracking(r,i);return a??this.playWithoutCrossing(e)}if(this.currentContextEntityPair=r,");
@@ -308,25 +332,22 @@ export async function processBuild(build: AppBuild, options: ProcessOptions) {
   coreJs = patch(coreJs, coreFile, "очистка аудиоэффектов при остановке перехода",
     "stopCrossing(){let e=!(arguments.length>0)",
     "stopCrossing(){window.__ymsyncTransitions?.release(this);let e=!(arguments.length>0)");
-  coreJs = patch(coreJs, coreFile, "остановка обеих дорожек",
-    "return this.currentMediaPlayer.stop(e)}startTimeTracking",
-    "return window.__ymsyncTransitions&&(this.ticker.clearInterval(),this.stopCrossing()),this.currentMediaPlayer.stop(e)}startTimeTracking");
   fs.writeFileSync(corePath, coreJs);
   log(`✔️   Подключены локальные переходы в Sonata`);
 
   const trackMapper = 'isAvailable:!!(null==e?void 0:e.available),isRemoved:(null==e?void 0:e.error)==="not-found"';
   const trackBundles = chunks.filter((file) => fs.readFileSync(path.join(chunksDir, file), "utf8").includes(trackMapper));
-  if (trackBundles.length !== 3) {
-    throw new Error(`Модель трека: ожидалось 3 файла, найдено ${trackBundles.length}`);
+  if (trackBundles.length !== 1) {
+    throw new Error(`Модель трека: ожидался 1 файл, найдено ${trackBundles.length}`);
   }
   for (const file of trackBundles) {
     const filePath = path.join(chunksDir, file);
     let js = fs.readFileSync(filePath, "utf8");
     js = patch(js, file, "воспроизведение трека из архива", trackMapper,
-      'isAvailable:!!e.available||!!window.__ymsyncAudio?.isArchivedTrack(e),isRemoved:e.error==="not-found"');
+      'isAvailable:!!e?.available||!!(e&&window.__ymsyncAudio?.isArchivedTrack(e)),isRemoved:e?.error==="not-found"');
     js = patch(js, file, "только подтверждённая блокировка трека из архива",
-      "disclaimers:e.disclaimers,type:e.type,pubDate:e.pubDate",
-      "disclaimers:window.__ymsyncAudio?.trackDisclaimers(e)??e.disclaimers,type:e.type,pubDate:e.pubDate");
+      "disclaimers:null==e?void 0:e.disclaimers,type:null==e?void 0:e.type,pubDate:null==e?void 0:e.pubDate",
+      "disclaimers:e?window.__ymsyncAudio?.trackDisclaimers(e)??e.disclaimers:void 0,type:e?.type,pubDate:e?.pubDate");
     fs.writeFileSync(filePath, js);
   }
 
