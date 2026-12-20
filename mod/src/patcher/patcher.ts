@@ -291,6 +291,11 @@ export async function processBuild(build: AppBuild, options: ProcessOptions) {
   const coreFile = transitionBundles[0]!;
   const corePath = path.join(chunksDir, coreFile);
   let coreJs = fs.readFileSync(corePath, "utf8");
+  // Sonata записывает prevIndex, nextIndex и лишь затем index. Не готовить A → C
+  // по промежуточному снимку, пока в резервном плеере ждёт B.
+  coreJs = patch(coreJs, coreFile, "целостный снимок очереди при смене трека",
+    "nextEntityHandler(){let e=this.queueState.currentEntity.value,t=this.queueState.nextEntity.value;",
+    "nextEntityHandler(){if(window.__ymsyncTransitions){queueMicrotask(()=>{let e=this.queueState.currentEntity.value,t=this.queueState.nextEntity.value,r=this.currentMediaPlayer.value;if(e&&et(r)&&r.currentContextEntityPair?.entity===e.entity)r.startTimeTracking(e,t)});return}let e=this.queueState.currentEntity.value,t=this.queueState.nextEntity.value;");
   coreJs = patch(coreJs, coreFile, "переход при смене трека",
     "play(e){let{prevContextEntityPair:t,currentContextEntityPair:r,nextContextEntityPair:i}=e;if(this.currentContextEntityPair=r,",
     "play(e){let{prevContextEntityPair:t,currentContextEntityPair:r,nextContextEntityPair:i}=e;if(window.__ymsyncTransitions){this.currentContextEntityPair=r;this.nextContextEntityPair=i??null;let a=window.__ymsyncTransitions.start(this,e,r.lastChangeMethod===s.AUTO_MOVE_FORWARD);this.startTimeTracking(r,i);return a??this.playWithoutCrossing(e)}if(this.currentContextEntityPair=r,");

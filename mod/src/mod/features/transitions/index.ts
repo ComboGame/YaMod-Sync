@@ -11,7 +11,7 @@ type Entity = {
   data: { type?: string; meta: TrackMeta };
   mediaSourceData?: TransitionSource & { src?: string };
 };
-type Pair = { entity: Entity; context: { data?: { type?: string; meta?: { id?: string } } } };
+type Pair = { entity: Entity; lastChangeMethod?: string; context: { data?: { type?: string; meta?: { id?: string } } } };
 type Slot = {
   currentAudioElement: { value: HTMLAudioElement };
   state: { status: { value: string } };
@@ -43,6 +43,7 @@ type Prepared = {
   gapless: boolean;
   ready: boolean;
   loading: boolean;
+  retries: number;
   requested: boolean;
   fade?: { seconds: number; mix: AutomixPlan | null };
   forward(): void;
@@ -64,7 +65,8 @@ const overlapEnabled = () => settings.crossfade || settings.automix;
 
 function isMusic(pair: Pair): boolean {
   const { type, meta } = pair.entity.data;
-  return (type === "music" || type === "vibeTrack") && (meta.type == null || meta.type === "music" || meta.type === "track");
+  return (type === "music" || type === "vibeTrack") && meta?.id != null &&
+    (meta.type == null || meta.type === "music" || meta.type === "track");
 }
 
 function preview(source: TransitionSource | undefined): boolean {
@@ -112,7 +114,11 @@ function prepareNext(candidate: Prepared) {
       audio.src = source.src;
     }
     candidate.ready = true;
-  }).catch(() => {});
+  }).catch(() => {
+    if (prepared === candidate && candidate.retries++ === 0) {
+      setTimeout(() => { candidate.loading = false; }, 1000);
+    }
+  });
 }
 
 function analyze(entity: Entity) {
@@ -156,7 +162,6 @@ function overlap(candidate: Prepared, audio: HTMLAudioElement) {
       earliestOutgoingStartSeconds: audio.currentTime - 0.12,
     })
     : null;
-  if (!mix && !settings.crossfade) return;
   const start = mix?.outgoingStartSeconds ?? audio.duration - length;
   if (audio.currentTime + 0.02 < start || audio.currentTime > audio.duration - 0.20) return;
   if (!graphs.has(audio) || !graphs.has(candidate.alternative.currentAudioElement.value)) return;
@@ -167,6 +172,9 @@ function overlap(candidate: Prepared, audio: HTMLAudioElement) {
 }
 
 function arm(player: Player, current: Pair, next: Pair | null, forward: () => void) {
+  // Sonata обновляет nextEntity синхронно, а play() ждёт beforeEntityPlayingProcessStart.
+  // До play(B) сохраняем подготовленную пару A → B, даже если очередь уже показывает B → C.
+  if (player.currentContextEntityPair?.entity !== current.entity) return;
   player.ticker.clearInterval();
   lastArm = { player, current, next, forward };
   if (!next || !canPrepare(player, current, next)) {
@@ -175,7 +183,8 @@ function arm(player: Player, current: Pair, next: Pair | null, forward: () => vo
     pauseStandby(player);
     return;
   }
-  const gapless = settings.gapless && isContinuousPair(current.entity.data.meta, next.entity.data.meta);
+  const gapless = settings.gapless && current.entity.data.type !== "vibeTrack" &&
+    next.entity.data.type !== "vibeTrack" && isContinuousPair(current.entity.data.meta, next.entity.data.meta);
   if (!gapless && !overlapEnabled()) {
     prepared = undefined;
     retainAnalyses();
@@ -185,7 +194,7 @@ function arm(player: Player, current: Pair, next: Pair | null, forward: () => vo
   const existing = prepared;
   const candidate = existing?.player === player && existing.current.entity === current.entity &&
     existing.next.entity === next.entity && existing.alternative === alternative && existing.gapless === gapless
-    ? existing : { player, current, next, alternative, gapless, ready: false, loading: false, requested: false, forward };
+    ? existing : { player, current, next, alternative, gapless, ready: false, loading: false, retries: 0, requested: false, forward };
   prepared = candidate;
   candidate.forward = forward;
   retainAnalyses(gapless ? undefined : current.entity, gapless ? undefined : next.entity);
@@ -194,7 +203,8 @@ function arm(player: Player, current: Pair, next: Pair | null, forward: () => vo
 
   player.ticker.setInterval(() => {
     const audio = player.currentAudioElement.value;
-    if (prepared !== candidate || !canPrepare(player, current, next) || player.currentContextEntityPair?.entity !== current.entity) {
+    if (prepared !== candidate) return;
+    if (!canPrepare(player, current, next) || player.currentContextEntityPair?.entity !== current.entity) {
       player.ticker.clearInterval();
       pauseStandby(player);
       return;
@@ -202,11 +212,19 @@ function arm(player: Player, current: Pair, next: Pair | null, forward: () => vo
     if (candidate.requested || player.isCrossing.value || player.currentMediaPlayer.state.status.value !== "playing" ||
         audio.paused || audio.ended || audio.seeking ||
         !Number.isFinite(audio.duration) || audio.readyState < 2) return;
-    if (!candidate.loading && (settings.automix || audio.duration - audio.currentTime < settings.seconds + 25)) {
+    const remaining = audio.duration - audio.currentTime;
+    if (!candidate.loading && (overlapEnabled() || remaining < 25)) {
       prepareNext(candidate);
     }
     if (!candidate.gapless) overlap(candidate, audio);
-  }, 50);
+    // Дать Sonata время на смену очереди до события ended. Старый слот доигрывает хвост.
+    else if (candidate.ready && remaining > 0 && remaining <= 0.025 &&
+      !preview(current.entity.mediaSourceData) && !preview(next.entity.mediaSourceData)) {
+      candidate.requested = true;
+      player.ticker.clearInterval();
+      candidate.forward();
+    }
+  }, gapless ? 10 : 40);
 }
 
 function reset(graph: Graph) {
@@ -219,23 +237,27 @@ function reset(graph: Graph) {
 
 function start(player: Player, change: Change, automatic: boolean): Promise<void> | undefined {
   const candidate = prepared;
-  if (!automatic || !candidate || !candidate.ready || candidate.player !== player || !local() ||
+  const skip = change.currentContextEntityPair.lastChangeMethod === "moveForward";
+  if ((!automatic && !skip) || !candidate || !candidate.ready || candidate.player !== player || !local() ||
       player.isCrossing.value || change.prevContextEntityPair?.entity !== candidate.current.entity ||
       change.currentContextEntityPair.entity !== candidate.next.entity) return;
   const oldSlot = player.currentMediaPlayer;
   const oldAudio = oldSlot.currentAudioElement.value;
-  if (oldSlot === candidate.alternative || preview(candidate.next.entity.mediaSourceData)) return;
-  if (candidate.gapless) {
+  if (oldSlot === candidate.alternative || preview(candidate.current.entity.mediaSourceData) ||
+      preview(candidate.next.entity.mediaSourceData)) return;
+  if (candidate.gapless && automatic) {
     player.stopCrossing();
     player.swapCurrentMediaPlayer();
     resetSlot(player.currentMediaPlayer);
     return player.currentMediaPlayer.play({ entity: candidate.next.entity });
   }
-  const fade = candidate.fade;
+  const fade = skip && overlapEnabled()
+    ? { seconds: Math.min(settings.seconds, 1.5, (candidate.next.entity.data.meta.durationMs ?? 0) / 2000), mix: null }
+    : candidate.fade;
   const newAudio = candidate.alternative.currentAudioElement.value;
   const outGraph = graphs.get(oldAudio);
   const inGraph = graphs.get(newAudio);
-  if (!candidate.requested || !fade || !outGraph || !inGraph || oldAudio.ended || oldAudio.paused) return;
+  if ((!skip && !candidate.requested) || !fade || !outGraph || !inGraph || oldAudio.ended || oldAudio.paused) return;
 
   player.crossOutMediaPlayer = oldSlot;
   player.crossInMediaPlayer = candidate.alternative;
@@ -248,7 +270,7 @@ function start(player: Player, change: Change, automatic: boolean): Promise<void
   const previousRate = newAudio.playbackRate;
   let appliedRate: number | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  function finish() { if (active.has(player)) player.stopCrossing(); }
+  function finish() { if (active.get(player) === cleanup) player.stopCrossing(); }
   function playing() {
     if (!local()) return finish();
     const remaining = oldAudio.ended ? 0 : (oldAudio.duration - oldAudio.currentTime) / oldAudio.playbackRate;
@@ -285,7 +307,7 @@ function start(player: Player, change: Change, automatic: boolean): Promise<void
   return player.currentMediaPlayer.play({
     entity: candidate.next.entity, positionSec: fade.mix?.incomingStartSeconds,
   }).then(() => {
-    if (active.has(player) && timer) newAudio.addEventListener("waiting", finish, { once: true });
+    if (active.get(player) === cleanup && timer) newAudio.addEventListener("waiting", finish, { once: true });
   }).catch((error: unknown) => {
     finish();
     throw error;
@@ -312,11 +334,14 @@ export const transitions = {
     analyze(entity);
   },
   attachGraph(audio: HTMLAudioElement, context: AudioContext, gain: GainNode) {
+    // Штатные эффекты Sonata меняют gain при переключении очереди.
+    const level = context.createGain();
     const bass = context.createBiquadFilter();
     bass.type = "lowshelf";
     bass.frequency.value = 180;
-    gain.connect(bass);
-    graphs.set(audio, { context, gain: gain.gain, bass: bass.gain });
+    gain.connect(level);
+    level.connect(bass);
+    graphs.set(audio, { context, gain: level.gain, bass: bass.gain });
     return bass;
   },
 };
