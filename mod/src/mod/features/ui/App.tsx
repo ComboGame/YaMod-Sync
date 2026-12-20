@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { Toaster } from "@ui/components/ui/sonner";
+import { PlayerQuality } from "@ui/components/auto-best-quality";
 import { ArchiveNowPlaying } from "@ui/components/archive-now-playing";
 import { onUpdate } from "@ui/hooks/use-update";
 import { useSync } from "@ui/hooks/use-sync";
@@ -104,6 +105,7 @@ export default function App() {
 
   return (
     <>
+      <PlayerQuality />
       <ArchiveNowPlaying />
       {slot && <ShadowPortal host={slot}><RailSettingsButton /></ShadowPortal>}
       {/* Справа остаются кнопки окна клиента: три по 2.75rem. */}

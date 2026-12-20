@@ -1,6 +1,17 @@
 // Намеренные правки самого клиента, при любом оформлении. Тема Modrinth — в
 // theme/modrinth.css; здесь только то, без чего клиент вводит в заблуждение.
 const TWEAKS = `
+/* Штатные варианты управляют качеством только в режиме «Авто». */
+#ymsync-format[data-manual] ~ [class*="QualitySettings_expandedItem__"],
+#ymsync-format[data-manual] ~ * [class*="QualitySettings_expandedItem__"] { display: none; }
+
+#ymsync-stream {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  pointer-events: none;
+}
+
 /* Обложки «Мне нравится и история» на главной — блок, который мод скрывал всегда. */
 div[data-test-id="LIKES_HISTORY_COVERS"] { display: none; }
 

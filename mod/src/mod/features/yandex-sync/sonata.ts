@@ -209,13 +209,15 @@ function sourceWithoutFragment(src: string): string {
   return url.href;
 }
 
-function activeMusicSource() {
+function activeMusicSource(includePaused = false) {
   try {
     const p = player();
     if (!p) return null;
     const state = p.getState();
     // У рекламы, клипов и трейлеров свои экземпляры playback.
-    if (p.playbackController.activePlayback?.value?.state !== state || state.playerState.status.value !== "playing") {
+    const status = state.playerState.status.value;
+    if (p.playbackController.activePlayback?.value?.state !== state ||
+        (status !== "playing" && !(includePaused && status === "paused"))) {
       return null;
     }
 
@@ -228,10 +230,10 @@ function activeMusicSource() {
 }
 
 export function currentStreamFormat() {
-  const active = activeMusicSource();
+  const active = activeMusicSource(true);
   const source = active?.entity.mediaSourceData;
   const audio = active?.audio;
-  if (!audio || audio.paused || audio.ended || audio.readyState < 2 || !audio.currentSrc) return;
+  if (!audio || audio.ended || audio.readyState < 2 || !audio.currentSrc) return;
   try {
     if (source?.src && sourceWithoutFragment(source.src) === sourceWithoutFragment(audio.currentSrc)) {
       return describeStream(source.data);
