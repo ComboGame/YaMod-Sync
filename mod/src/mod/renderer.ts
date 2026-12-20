@@ -7,6 +7,7 @@ initFetchInterceptor();
 import "./features/yandex-sync";
 import "./features/uncensored-audio";
 import "./features/transitions";
+import "./features/auto-best-quality";
 
 // Инициализация интерфейса мода
 import "./features/ui/index";
@@ -16,9 +17,6 @@ import "./features/font-changer";
 
 // Инициализация мода на режим разработчика
 import "./features/devtools";
-
-// Инициализация мода авто-выбора качества
-import "./features/auto-best-quality";
 
 // Инициализация renderer части мода discordRPC
 import "./features/discord-RPC/discordRPC";

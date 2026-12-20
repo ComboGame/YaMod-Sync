@@ -5,11 +5,11 @@ const assert = require("node:assert/strict");
 
 // Run from mod after bun run dev. Only generated sounds, no signed-in profile.
 async function main() {
-  const dir = ".versions/5.113.2/mod/app/_next/static/chunks/";
-  const src = fs.readFileSync(dir + fs.readdirSync(dir).find((f) => f.startsWith("6874-")), "utf8");
+  const dir = ".versions/5.132.0/mod/app/_next/static/chunks/";
+  const src = fs.readFileSync(dir + fs.readdirSync(dir).find((f) => f.startsWith("1705-")), "utf8");
   const player = src.slice(
-    src.indexOf("class G{swapCurrentMediaPlayer"),
-    src.indexOf("function X(e){return e instanceof q"),
+    src.indexOf("class ee{swapCurrentMediaPlayer"),
+    src.indexOf("function et(e){return e instanceof Y"),
   );
   const queue = src.slice(src.indexOf("nextEntityHandler(){"), src.indexOf("createMediaPlayer(e){return"));
   assert(player.includes("__ymsyncTransitions.start") && queue.includes("queueMicrotask"));
@@ -63,9 +63,9 @@ async function main() {
         await page.addScriptTag({ content: bundle.outputFiles[0].text });
         await page.addScriptTag({
           content:
-            'const s={AUTO_MOVE_FORWARD:"autoMoveForward"},h={SHOULD_AUTOMOVEFORWARD:"forward"},et=r=>r instanceof G;' +
+            'const s={AUTO_MOVE_FORWARD:"autoMoveForward"},h={SHOULD_AUTOMOVEFORWARD:"forward"},eo=r=>r instanceof ee;' +
             player +
-            ";window.cross=G;window.queue={" +
+            ";window.cross=ee;window.queue={" +
             queue +
             "}",
         });

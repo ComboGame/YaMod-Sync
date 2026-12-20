@@ -1,24 +1,46 @@
-async function updateQuality() {
-  const enabled = (await window.yandexMusicMod.getStorageValue("autoBestQuality/enabled")) === false ? false : true;
+import { cachedFor, KEY, preference, requestFormat, type Format } from "./model";
 
-  console.log("[auto-best-quality] enabled", enabled);
+let mode: Format = "native";
+let reapply: (() => void) | undefined;
+const listeners = new Set<(value: Format) => void>();
 
-  if (!enabled) return;
-
-  if (window.localStorage.ymPlayerQuality) {
-    const data = JSON.parse(window.localStorage.ymPlayerQuality);
-    if (!data) return;
-    const isNotHighQuality = data.value !== "high_quality";
-    data.value = "high_quality";
-    data.expires = "2077-01-01T11:29:20.427Z";
-    window.localStorage.setItem("ymPlayerQuality", JSON.stringify(data));
-    console.log("[auto-best-quality] setting best quality", data);
-    if (isNotHighQuality) window.location.reload();
-  }
+function select(value: Format) {
+  mode = value;
+  reapply?.();
+  for (const listener of listeners) listener(value);
 }
 
-window.yandexMusicMod.onStorageChanged((key: string, value: any) => {
-  if (key.includes("autoBestQuality")) updateQuality();
-});
+export const quality = {
+  current: () => mode,
+  subscribe(listener: (value: Format) => void) {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  },
+  choose(value: Format) {
+    edited = true;
+    select(value);
+    window.yandexMusicMod.setStorageValue(KEY, value);
+  },
+  bind(apply: (useBest: boolean) => void) {
+    reapply = () => apply(mode !== "native");
+    reapply();
+    return () => { reapply = undefined; };
+  },
+  request<T>(items: Parameters<typeof requestFormat>[1], codecs: string[], quality: string, load: (codecs: string[]) => Promise<T>) {
+    return requestFormat(mode, items, codecs, quality, load);
+  },
+  cached(data: object) {
+    return cachedFor(data, mode);
+  },
+};
 
-updateQuality();
+window.__ymsyncQuality = quality;
+let edited = false;
+window.yandexMusicMod.onStorageChanged((key, value) => {
+  if (key !== KEY) return;
+  edited = true;
+  if (mode !== value) select(preference(value, undefined));
+});
+void Promise.all([KEY, "autoBestQuality/enabled"].map(key => window.yandexMusicMod.getStorageValue(key)))
+  .then(([value, legacy]) => { if (!edited) select(preference(value, legacy)); })
+  .catch(() => { /* Недоступное хранилище оставляет настройки плеера. */ });

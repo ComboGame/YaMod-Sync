@@ -6,8 +6,8 @@ export type AppBuild = {
 };
 
 export const APP_BUILD: AppBuild = {
-  version: "5.113.2",
-  path: "Yandex_Music_x64_5.113.2.exe",
-  size: 109_175_736,
-  hash: "IRKm5okjguePa2fyYv4DSoD1Up7wFF4K3Vs3U5u+DsGsTjFAV0y0EPg57tzV/kMODs1lOLpRiX9KWuCxE1YGSA==",
+  version: "5.132.0",
+  path: "Yandex_Music_x64_5.132.0.exe",
+  size: 108_904_544,
+  hash: "/QrFA+Rr8liHjhVWij/43RtJy4ywmingbOC1BdpIX8IZHaQKoKP2IjjH81iEsqwb2HqlP3e6RtkiDoL9wca8Tw==",
 };
