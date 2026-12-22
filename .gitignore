@@ -13,3 +13,7 @@
 
 # Черновики макетов из обсуждений
 /.superpowers/
+
+# Local code index and browser logs
+/graphify-out/
+/.playwright-mcp/
