@@ -6,3 +6,10 @@ mod
 docs
 release-notes
 .env
+.mcp.json
+.claude
+.codex
+.playwright-mcp
+.superpowers
+graphify-out
+node_modules

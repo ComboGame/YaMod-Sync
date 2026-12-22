@@ -1,0 +1,19 @@
+# Index project code only. Keep builds, local state and credentials out.
+node_modules/
+target/
+dist/
+.versions/
+graphify-out/
+.env*
+.mcp.json
+.claude/
+.codex/
+.playwright-mcp/
+.superpowers/
+.vscode/
+docs/
+release-notes/
+*.md
+mod/branding/
+*.png
+*.ico

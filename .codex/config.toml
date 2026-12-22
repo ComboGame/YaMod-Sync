@@ -1,0 +1,6 @@
+# Project-scoped, local stdio. Build the index with graphify update .
+[mcp_servers.graphify]
+command = "graphify-mcp"
+args = ["--graph", "graphify-out/graph.json"]
+enabled_tools = ["graph_stats", "get_node", "query_graph", "affected", "shortest_path"]
+required = false
