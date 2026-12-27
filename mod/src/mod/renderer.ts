@@ -8,6 +8,7 @@ import "./features/yandex-sync";
 import "./features/uncensored-audio";
 import "./features/transitions";
 import "./features/auto-best-quality";
+import "./features/plus-unlocker";
 
 // Инициализация интерфейса мода
 import "./features/ui/index";

@@ -1,3 +1,16 @@
+# YaMod Sync · состояние на 22 декабря 2026
+
+## Плюс-анлокер (22.12)
+
+`mod/src/mod/features/plus-unlocker` переписан на подделку статуса Плюса:
+`plus-status.ts` подменяет `hasPlus`/`canBePaid` в `account/status`/`account/about`
+и делает активной подписку `users/{uid}/subscriptions/plus` (402/403 → 200,
+коды/заголовки сохраняются). Реальная подписка не ломается: `until` и
+`auto_renewable` сохраняются, истёкшая продлевается на год. Модуль подключён
+в `renderer.ts`; `utils.js` теперь сохраняет status/headers ответа и поддерживает
+обработчик-обёртку. Проверки: `bun test` — 69 тестов (5 новых), TypeScript по
+`tsconfig.check.json` — 0 ошибок. На живом аккаунте без Плюса не проверено.
+
 # YaMod Sync · состояние на 20 декабря 2026
 
 В `main` и `origin/main` опубликован `2952226`, [релиз mod-v1.2.11](https://github.com/ComboGame/YaMod-Sync/releases/tag/mod-v1.2.11). Клиент 5.132.0. В меню звука перенесён выбор Авто/AAC/MP3/FLAC, в волне видны кодек и доступный битрейт текущего источника.
