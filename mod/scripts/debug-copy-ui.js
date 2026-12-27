@@ -3,7 +3,6 @@
 // целиком. Для работы с `bun run dev` + `electron .versions/<версия>/mod`: после
 // изменений в renderer окно достаточно перезагрузить, после main и preload —
 // перезапустить приложение.
-import { $ } from "bun";
 import { build } from "esbuild";
 import path from "path";
 import fs from "fs";
@@ -23,6 +22,12 @@ fs.mkdirSync(modPath, { recursive: true });
 fs.copyFileSync(path.join("src/mod/dist", "renderer.js"), path.join(modPath, "renderer.js"));
 const rendererPath = path.join(modPath, "renderer.js");
 fs.writeFileSync(rendererPath, `(function () {\n${fs.readFileSync(rendererPath, "utf8")}\n})()`);
+// index.js клиента стартует из buildPath = <appPath>/app, поэтому для dev-папки с
+// exe из Programs сервер раздаёт app из каталога exe. Держим копию там же, если она есть.
+const exeAppDir = path.join(path.dirname(process.execPath), "app");
+if (fs.existsSync(exeAppDir)) {
+  fs.copyFileSync(rendererPath, path.join(exeAppDir, "yandexMusicMod", "renderer.js"));
+}
 
 const common = { bundle: true, format: "cjs", external: ["electron"], logLevel: "warning" };
 await build({

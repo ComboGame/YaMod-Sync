@@ -1,0 +1,12 @@
+import fs from "fs";
+const p = ".versions/5.132.0/mod/app/yandexMusicMod/renderer.js";
+const s = fs.readFileSync(p, "utf8");
+console.log("len", s.length);
+const lines = s.split("\n");
+console.log("lines", lines.length);
+console.log("line64:", lines[63]);
+console.log("line80:", lines[79]);
+console.log("line87:", lines[86]);
+console.log("line98:", lines[97]);
+console.log("has response branch raw:", s.includes("response branch"));
+console.log("count yandexApiFetch:", (s.match(/yandexApiFetch/g) || []).length);

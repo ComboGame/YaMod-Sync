@@ -1,0 +1,12 @@
+import fs from "fs";
+const p = "C:/Users/User/AppData/Local/Programs/YandexMusicSync/resources/app.asar";
+const fd = fs.openSync(p, "r");
+const buf = Buffer.alloc(2215230);
+fs.readSync(fd, buf, 0, buf.length, 53480449);
+fs.closeSync(fd);
+const s = buf.toString("utf8");
+console.log("len", s.length);
+console.log("head", s.slice(0, 80));
+console.log("has response branch:", s.includes("response branch"));
+console.log("has handler input:", s.includes("handler input for"));
+console.log("has new request:", s.includes("new request"));
