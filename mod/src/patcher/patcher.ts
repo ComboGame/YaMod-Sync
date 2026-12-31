@@ -7,6 +7,7 @@ const _7z = require("7zip-min");
 import { $ } from "bun";
 import { build as esbuild } from "esbuild";
 
+import { bundleCloudflared } from "./cloudflared";
 import { downloadBuild, verifyCachedBuild } from "./api";
 import type { AppBuild } from "~/types/AppBuild";
 
@@ -133,10 +134,11 @@ export async function processBuild(build: AppBuild, options: ProcessOptions) {
     nodeGypRebuild: false,
     publish: null,
     directories: { output: "dist" },
-    files: ["**/*", "!dist/**", "!assets/**"],
+    files: ["**/*", "!invite.nsh", "!dist/**", "!assets/**"],
     extraResources: [{ from: "assets/", to: "assets/", filter: ["**/*"] }],
     win: { icon: "assets/icon.ico", target: "nsis" },
     nsis: {
+      include: "invite.nsh",
       oneClick: false,
       allowToChangeInstallationDirectory: true,
       artifactName: "YandexMusicX-Setup-${version}.${ext}",
@@ -146,6 +148,7 @@ export async function processBuild(build: AppBuild, options: ProcessOptions) {
   fs.writeFileSync(files.packageJson, JSON.stringify(packageJson, null, 2));
   log(`✔️   package.json`);
 
+  fs.copyFileSync(path.join(__dirname, "invite.nsh"), path.join(buildModdedDir, "invite.nsh"));
   let indexJs = fs.readFileSync(files.indexJs, "utf8");
   const f = "index.js";
   indexJs = patch(indexJs, f, "протокол аудио из архива исполнителя", "electron.protocol.registerSchemesAsPrivileged([",
@@ -185,8 +188,9 @@ const __yandexMusicModSettings = () => {
   }
 };
 ` + indexJs;
-  // Main-часть мода — отдельный файл рядом с index.js, подключаемый одной строкой.
-  indexJs += `\n\n// yandexMusicMod\nrequire("./yandexMusicMod-main.js");\n`;
+  // Read invitation arguments before the client consumes process.argv.pop().
+  indexJs = patch(indexJs, f, "запуск мода", "checkForSingleInstance();",
+    'if (isFirstInstance) require("./yandexMusicMod-main.js");\ncheckForSingleInstance();');
   fs.writeFileSync(files.indexJs, indexJs);
   log(`✔️   index.js`);
 
@@ -453,6 +457,7 @@ const __yandexMusicModSettings = () => {
   fs.cpSync(path.join(resourcesDir, "assets"), assetsDir, { recursive: true });
   // Знак X для окна, трея, ярлыков и установщика.
   fs.cpSync(path.join(__projectRoot, "branding"), assetsDir, { recursive: true });
+  await bundleCloudflared(buildDir, assetsDir);
   fs.copyFileSync(await locateBridge(log), path.join(assetsDir, BRIDGE_EXE));
   log(`✔️   ${BRIDGE_EXE} в assets`);
 

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from "react";
-import { Check, Copy, LogOut, UserPlus, X } from "lucide-react";
+import { Check, Copy, LoaderCircle, LogOut, UserPlus, X } from "lucide-react";
 import { Button } from "@ui/components/ui/button";
 import { JoinForm } from "@ui/components/sync/join-form";
 import { ListenerList } from "@ui/components/sync/listeners";
@@ -7,7 +7,7 @@ import { QueueList } from "@ui/components/sync/queue";
 import { WaveCard } from "@ui/components/sync/wave-card";
 import { SyncDot, syncState } from "@ui/components/sync/now-playing";
 import { useSync } from "@ui/hooks/use-sync";
-import { disconnect, type SyncState } from "~/mod/features/yandex-sync";
+import { dismissInvite, disconnect, type SyncState } from "~/mod/features/yandex-sync";
 import { FixedHost } from "./fixed-host";
 import { getShell, setShell, useShell } from "./shell-state";
 import { roomDetails } from "./room-details";
@@ -16,7 +16,7 @@ function Connected({ sync }: { sync: SyncState }) {
   const room = sync.room!;
   const shell = useShell();
   const [copied, setCopied] = useState<"ok" | "failed" | null>(null);
-  const details = roomDetails(room.hosting || sync.server, sync.roomName);
+  const details = sync.quick ? sync.link : roomDetails(room.hosting || sync.server, sync.roomName);
   const status = syncState(room);
   const notice = sync.activity || room.notice;
   useEffect(() => {
@@ -25,6 +25,7 @@ function Connected({ sync }: { sync: SyncState }) {
     return () => clearTimeout(timeout);
   }, [copied]);
   async function copy() {
+    if (!details) return;
     try {
       await navigator.clipboard.writeText(details);
       setCopied("ok");
@@ -38,6 +39,21 @@ function Connected({ sync }: { sync: SyncState }) {
         <SyncDot tone={sync.session === "reconnecting" ? "catching" : status.tone} />
         {sync.session === "reconnecting" ? "Переподключаемся…" : status.text}
       </div>
+      {sync.quick ? (
+        <div className="flex flex-col gap-2">
+          {sync.link ? <>
+            <Button onClick={copy} disabled={sync.session !== "connected"}>
+              {copied === "ok" ? <Check /> : <Copy />} {copied === "ok" ? "Ссылка скопирована" : "Скопировать ссылку"}
+            </Button>
+            {copied === "failed" && <p role="alert" className="break-all select-text text-xs">{sync.link}</p>}
+            <p className="text-muted-foreground text-xs leading-snug">
+              Любой со ссылкой может войти. {sync.quick === "host" ? "При выходе вы закроете комнату для всех." : "Ссылка действует, пока создатель в комнате."}
+            </p>
+          </> : <p role="status" className="flex items-center gap-2 text-sm">
+            <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" /> Готовим ссылку Cloudflare…
+          </p>}
+        </div>
+      ) : <>
       <Button variant="secondary" aria-expanded={shell.invite} onClick={() => setShell({ invite: !shell.invite })}>
         <UserPlus /> Пригласить друзей
       </Button>
@@ -55,6 +71,7 @@ function Connected({ sync }: { sync: SyncState }) {
           ) : <p>Уточните адрес у владельца сервера. Пароль передайте отдельно.</p>}
         </div>
       )}
+      </>}
       <div className="flex gap-5 border-b border-surface-5">
         {(["queue", "people", "wave"] as const).map((id) => (
           <button key={id} aria-pressed={shell.tab === id} onClick={() => setShell({ tab: id })}
@@ -72,7 +89,7 @@ function Connected({ sync }: { sync: SyncState }) {
       {notice && <p role="status" className="text-[13px] text-muted-foreground">{notice}</p>}
       <div className="flex flex-wrap items-center justify-between gap-1 border-t border-surface-5 pt-3">
         <Button size="sm" variant="ghost" onClick={() => setShell({ settings: "room" })}>Плеер комнаты</Button>
-        <Button size="sm" variant="ghost" onClick={() => void disconnect()}><LogOut /> Выйти</Button>
+        <Button size="sm" variant="ghost" onClick={() => void disconnect()}><LogOut /> {sync.quick === "host" ? "Закрыть" : "Выйти"}</Button>
       </div>
     </>
   );
@@ -105,6 +122,12 @@ export function Together() {
           <h2 className="min-w-0 truncate text-2xl font-bold tracking-tight text-strong">{connected ? sync.roomName || "Комната" : "Слушать вместе"}</h2>
           <Button size="icon-sm" variant="ghost" aria-label="Свернуть комнату" onClick={() => setShell({ together: false, invite: false })}><X /></Button>
         </div>
+        {sync.pending && (connected || sync.session !== "stopped") && (
+          <div className="flex flex-col gap-1 rounded-md bg-surface-2 p-3 text-[13px]">
+            Пришло приглашение. Чтобы принять его, сначала выйдите из текущей комнаты.
+            <Button variant="ghost" size="sm" onClick={dismissInvite}>Отклонить</Button>
+          </div>
+        )}
         {connected ? <Connected sync={sync} /> : <JoinForm compact />}
       </aside>
     </FixedHost>

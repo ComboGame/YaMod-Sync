@@ -24,9 +24,9 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 # The Yandex Music app plays; this process only steers it.
 ymsync = { version = "0.3.1", path = "../core", default-features = false, features = ["tls-native"] }
 ymsync-proto = { version = "0.3.1", path = "../proto" }
+ymsync-relay = { version = "0.3.1", path = "../relay", default-features = false }
 
 [dev-dependencies]
-ymsync-relay = { version = "0.3.1", path = "../relay", default-features = false }
 # A scripted participant for the tests, speaking the relay protocol directly.
 futures-util = "0.3.34"
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "handshake"] }

@@ -1,5 +1,5 @@
 // YandexSync в моде: настройки комнаты и автоподключение при запуске.
-import { connect, hasYandexToken, type SyncConfig } from "./controller";
+import { connect, getSyncState, restoredSession, hasYandexToken, type SyncConfig } from "./controller";
 import { player } from "./sonata";
 
 export * from "./controller";
@@ -54,9 +54,10 @@ function whenPlayerReady(): Promise<void> {
 
 (async () => {
   if (!window.yandexMusicMod?.sync) return;
-  if (!(await getAutoConnect())) return;
+  await restoredSession;
+  if (getSyncState().pending || getSyncState().session !== "stopped" || !(await getAutoConnect())) return;
   const config = await loadSyncConfig();
   if (!config.password || (!config.host && !config.relay)) return;
   await whenPlayerReady();
-  await connect(config);
+  if (!getSyncState().pending) await connect(config);
 })();

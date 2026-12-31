@@ -19,10 +19,12 @@ declare global {
       onStorageChanged: (cb: (key: string, value: any) => void) => () => void;
       sync: {
         start: (config: Record<string, unknown>) => Promise<{ ok: boolean; error?: string }>;
+        dismiss: () => Promise<void>;
         stop: () => Promise<{ ok: boolean }>;
         state: () => Promise<{
           status: { state: string; error?: string };
-          room: { room: string; relay: string; host: boolean } | null;
+          room: { room: string; relay: string; host: boolean; quick?: boolean; link?: string } | null;
+          pending?: string | null;
         }>;
         resume: () => Promise<{ ok: boolean }>;
         rooms: (

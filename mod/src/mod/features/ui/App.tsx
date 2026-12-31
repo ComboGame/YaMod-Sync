@@ -10,7 +10,7 @@ import { ShadowPortal } from "@ui/lib/shadow";
 import { FixedHost } from "@ui/shell/fixed-host";
 import { RailSettingsButton } from "@ui/shell/rail";
 import { SettingsModal } from "@ui/shell/settings";
-import { openSettings, useShell } from "@ui/shell/shell-state";
+import { openSettings, setShell, useShell } from "@ui/shell/shell-state";
 import { Together } from "@ui/shell/together";
 import { WaveHome } from "@ui/shell/wave-home";
 import { TopBar } from "@ui/shell/top-bar";
@@ -64,6 +64,9 @@ function useNavbarSlot() {
 /** Что клиенту знать о комнате для своих правок (client-tweaks.ts). */
 function useRoomMarks() {
   const sync = useSync();
+  useEffect(() => {
+    if (sync.pending) setShell({ together: true, settings: null });
+  }, [sync.pending]);
   const room = sync.room;
   const inRoom = !!room && (sync.session === "connected" || sync.session === "reconnecting");
   const guestOf = inRoom ? waveOwner(room) : null;

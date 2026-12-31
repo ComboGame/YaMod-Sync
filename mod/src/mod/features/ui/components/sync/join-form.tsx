@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Eye, EyeOff, Plus, RefreshCw, Users, Waves } from "lucide-react";
+import { ChevronDown, Link2, LoaderCircle, Eye, EyeOff, Plus, RefreshCw, Users, Waves } from "lucide-react";
 
+import { parseInvitation, QUICK_ROOM } from "~/mod/invitation";
+import { setShell } from "@ui/shell/shell-state";
 import { Button } from "@ui/components/ui/button";
 import { Input } from "@ui/components/ui/input";
 import { Switch } from "@ui/components/ui/switch";
@@ -10,6 +12,7 @@ import { cn } from "@ui/lib/utils";
 import {
   connect,
   disconnect,
+  dismissInvite,
   getAutoConnect,
   hasYandexToken,
   listRooms,
@@ -93,6 +96,7 @@ export function JoinForm({ compact = false }: { compact?: boolean } = {}) {
     auto: useId(),
     port: useId(),
     fresh: useId(),
+    link: useId(),
   };
   const [config, setConfig] = useState<SyncConfig>(SYNC_DEFAULTS);
   const [loaded, setLoaded] = useState(false);
@@ -101,6 +105,24 @@ export function JoinForm({ compact = false }: { compact?: boolean } = {}) {
   const [rooms, setRooms] = useState<Rooms>({ state: "idle" });
   const [fresh, setFresh] = useState("");
   const lookup = useRef(0);
+  const [manual, setManual] = useState(false);
+  const [link, setLink] = useState(sync.pending ?? "");
+  const invite = parseInvitation(link);
+  useEffect(() => {
+    if (sync.pending) {
+      setLink(sync.pending);
+      setManual(false);
+    }
+  }, [sync.pending]);
+  function quick(mode: "host" | "guest") {
+    if (busy || (mode === "guest" && !invite)) return;
+    setShell({ settings: null, together: true, invite: false });
+    void connect({
+      ...SYNC_DEFAULTS, room: QUICK_ROOM, name: config.name.trim(), quick: mode,
+      host: mode === "host", link: mode === "guest" ? invite!.link : undefined,
+      relay: mode === "guest" ? invite!.relay : "",
+    });
+  }
 
   useEffect(() => {
     void loadSyncConfig().then((saved) => {
@@ -126,7 +148,7 @@ export function JoinForm({ compact = false }: { compact?: boolean } = {}) {
 
   // Адрес и пароль введены — сервер сам показывает, какие на нём комнаты.
   useEffect(() => {
-    if (!loaded || config.host || !relay || !password) {
+    if (!manual || !loaded || config.host || !relay || !password) {
       lookup.current++;
       setRooms({ state: "idle" });
       return;
@@ -134,7 +156,7 @@ export function JoinForm({ compact = false }: { compact?: boolean } = {}) {
     const timer = window.setTimeout(() => void findRooms(), LOOKUP_DELAY_MS);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, relay, password, config.host]);
+  }, [manual, loaded, relay, password, config.host]);
 
   const join = (room: string) => {
     const name = room.trim();
@@ -153,9 +175,8 @@ export function JoinForm({ compact = false }: { compact?: boolean } = {}) {
     <div className={cn("mx-auto flex w-full max-w-[460px] flex-col gap-4", !compact && "rounded-lg border border-surface-4 bg-surface-3 p-5 shadow-[var(--ms-shadow-card)]")}>
       <div>
         {!compact && <h2 className="text-strong text-xl font-bold">Слушать вместе</h2>}
-        <p className="text-muted-foreground mt-1 text-[13px] leading-snug">
-          В комнату можно войти без Плюса. «Мою волну» запускает участник с подпиской. Каждый слышит только треки,
-          доступные его аккаунту. Пауза, перемотка и очередь — общие.
+        <p className="text-muted-foreground text-[13px] leading-snug">
+          Очередь и пауза общие. Громкость у каждого своя. Для запуска «Моей волны» нужен Плюс.
         </p>
       </div>
 
@@ -165,6 +186,44 @@ export function JoinForm({ compact = false }: { compact?: boolean } = {}) {
         </p>
       )}
 
+      {sync.error && <p role="alert" className="text-destructive text-[13px] leading-snug">{sync.error}</p>}
+      {busy && (
+        <Button type="button" variant="secondary" onClick={() => void disconnect()}>
+          <LoaderCircle className="animate-spin motion-reduce:animate-none" /> Подключение… Отменить
+        </Button>
+      )}
+      {!manual && !busy && <>
+        {!sync.pending && <div className="flex flex-col gap-2">
+          <Button size="lg" disabled={!loaded || !!link.trim()} onClick={() => quick("host")}>
+            <Plus /> Создать комнату
+          </Button>
+          <p className="text-muted-foreground text-xs leading-relaxed">
+            Cloudflare Tunnel · бета. Приложение создаст временную ссылку без настройки портов. При выходе комната закроется для всех.
+          </p>
+        </div>}
+        <form className="flex flex-col gap-2" onSubmit={(event) => { event.preventDefault(); quick("guest"); }}>
+          <Field label={sync.pending ? "Приглашение в комнату" : "Войти по ссылке"} htmlFor={ids.link}>
+            <Input id={ids.link} placeholder="Вставьте ссылку от друга" value={link} spellCheck={false} autoComplete="off"
+              aria-invalid={!!link.trim() && !invite}
+              onChange={(event) => { setLink(event.target.value); if (sync.pending) dismissInvite(); }} />
+          </Field>
+          {!!link.trim() && !invite && <p role="alert" className="text-destructive text-xs">Нужна полная ссылка с ключом после #.</p>}
+          {invite && <p className="text-muted-foreground break-all text-xs">Входите только по приглашению знакомых. Сервер — {new URL(invite.link).hostname}</p>}
+          <div className="flex gap-2">
+            <Button className="flex-1" variant={invite ? "default" : "secondary"} type="submit" disabled={!loaded || !invite}>
+              <Link2 /> Войти
+            </Button>
+            {!!link && <Button variant="ghost" type="button" onClick={() => { setLink(""); dismissInvite(); }}>Отмена</Button>}
+          </div>
+        </form>
+        <Field label="Ваше имя" hint="Можно оставить пустым" htmlFor={ids.name}>
+          <Input id={ids.name} maxLength={32} value={config.name} onChange={(e) => update({ name: e.target.value })} />
+        </Field>
+      </>}
+      {!busy && <Button variant="ghost" aria-expanded={manual} onClick={() => setManual(!manual)}>
+        <ChevronDown className={cn(manual && "rotate-180")} /> {manual ? "Вернуться к быстрым комнатам" : "Свой сервер или локальная сеть"}
+      </Button>}
+      {manual && !busy && <>
       {!config.host && (
         <Field label="Адрес сервера" hint="Тот, что дал владелец сервера: ws://IP:8787 или wss://домен" htmlFor={ids.relay}>
           <Input
@@ -307,17 +366,6 @@ export function JoinForm({ compact = false }: { compact?: boolean } = {}) {
         </SettingRow>
       </div>
 
-      {sync.error && (
-        <p role="alert" className="text-destructive text-[13px] leading-snug">
-          {sync.error}
-        </p>
-      )}
-
-      {busy && (
-        <Button type="button" variant="secondary" onClick={() => void disconnect()}>
-          {sync.session === "connecting" ? "Подключаюсь… Отменить" : "Переподключаюсь… Отменить"}
-        </Button>
-      )}
       {config.host && !busy && (
         <Button size="lg" disabled={!ready || !config.room.trim()} onClick={() => join(config.room)}>
           Открыть комнату
@@ -328,6 +376,7 @@ export function JoinForm({ compact = false }: { compact?: boolean } = {}) {
           {!password ? "Введите пароль сервера" : "Введите адрес сервера"}
         </p>
       )}
+      </>}
     </div>
   );
 }

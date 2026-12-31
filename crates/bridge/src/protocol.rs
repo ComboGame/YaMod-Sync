@@ -41,6 +41,9 @@ pub struct StartConfig {
     /// Run the room's relay in this process.
     #[serde(default)]
     pub host: bool,
+    /// Correlates a local tunnel listener with its owner in Electron.
+    #[serde(default)]
+    pub tunnel_id: Option<String>,
     #[serde(default = "default_host_port")]
     pub host_port: u16,
     /// Address to give the others when hosting; empty means "work it out".
@@ -97,6 +100,7 @@ pub struct LoadReport {
 #[derive(Debug, Serialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum Output {
+    Tunnel { id: String, port: u16 },
     Status {
         state: SessionState,
         #[serde(skip_serializing_if = "Option::is_none")]

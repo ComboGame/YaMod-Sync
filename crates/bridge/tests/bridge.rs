@@ -1527,3 +1527,34 @@ async fn shaking_the_wave_up_opens_a_new_session() {
     relay.stop().await;
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[tokio::test]
+async fn tunnel_is_private_to_one_room_and_ends_with_the_host() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+
+    let mut host = start_bridge();
+    let mut start = start_config("", "host", &cached_data_dir("tunnel"));
+    start["config"]["tunnel_id"] = json!("one");
+    host.send(start).await;
+    let ready = host.expect("listener", |m| m["t"] == "tunnel").await;
+    assert_eq!(ready["id"], "one");
+    let url = format!("ws://127.0.0.1:{}", ready["port"]);
+    for (room, token, expected) in [
+        ("other", TOKEN, "bad_room"),
+        ("test", "wrong", "unauthorized"),
+        ("test", TOKEN, "welcome"),
+    ] {
+        let (mut guest, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+        let hello = json!({"t":"hello", "protocol":ymsync_proto::PROTOCOL_VERSION,
+            "room":room, "token":token, "client":"test", "name":"guest"});
+        guest.send(Message::text(hello.to_string())).await.unwrap();
+        let reply = guest.next().await.unwrap().unwrap();
+        let reply: Value = serde_json::from_str(reply.to_text().unwrap()).unwrap();
+        assert_eq!(reply["code"].as_str().or(reply["t"].as_str()), Some(expected));
+    }
+    host.send(json!({"t":"stop"})).await;
+    host.expect("stopped", |m| m["state"] == "stopped").await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(tokio_tungstenite::connect_async(&url).await.is_err());
+}

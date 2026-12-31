@@ -18,6 +18,7 @@ if (window === window.top && window.location.protocol === "music-application:") 
     onStorageChanged: (cb: (key: string, value: unknown) => void) => subscribe("yandexMusicMod.storageValueUpdated", cb),
     sync: {
       start: (config: unknown) => electron.ipcRenderer.invoke("yandexSync.start", config),
+      dismiss: () => electron.ipcRenderer.invoke("yandexSync.dismiss"),
       stop: () => electron.ipcRenderer.invoke("yandexSync.stop"),
       state: () => electron.ipcRenderer.invoke("yandexSync.state"),
       resume: () => electron.ipcRenderer.invoke("yandexSync.resume"),

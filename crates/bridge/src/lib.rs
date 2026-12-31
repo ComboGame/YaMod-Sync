@@ -197,7 +197,7 @@ async fn supervise(
         player.reset();
 
         let started = start_session(&start, Arc::clone(&player)).await;
-        let session = match started {
+        let (session, relay) = match started {
             Ok(session) => session,
             Err(err) => {
                 let message = format!("{err:#}");
@@ -216,6 +216,12 @@ async fn supervise(
             }
         };
         attempt = 0;
+        if let (Some(id), Some(server)) = (&start.tunnel_id, &relay) {
+            let _ = out.send(Output::Tunnel {
+                id: id.clone(),
+                port: server.local_addr().port(),
+            });
+        }
         status(SessionState::Connected, None);
         info!(room = %start.room, "в комнате");
 
@@ -279,6 +285,7 @@ async fn supervise(
         };
 
         let outcome = session.shutdown().await;
+        drop(relay);
         if asked {
             debug!("сессия закрыта по запросу");
             status(SessionState::Stopped, None);
@@ -317,8 +324,19 @@ fn send_queue(out: &mpsc::UnboundedSender<Output>, snapshot: &Snapshot) {
     });
 }
 
-async fn start_session(start: &StartConfig, player: Arc<RemotePlayback>) -> Result<session::Session> {
-    let cfg = core_config(start);
+async fn start_session(
+    start: &StartConfig,
+    player: Arc<RemotePlayback>,
+) -> Result<(session::Session, Option<ymsync_relay::Server>)> {
+    let mut cfg = core_config(start);
+    let relay = if start.tunnel_id.is_some() {
+        let server = ymsync_relay::bind_private(&cfg.room, &cfg.room_token).await?;
+        cfg.host.enabled = false;
+        cfg.relay = format!("ws://{}", server.local_addr());
+        Some(server)
+    } else {
+        None
+    };
     let api = match (cfg.yandex_token.as_str(), start.api_base.trim()) {
         ("", _) => None,
         (token, "") => Some(Arc::new(YandexMusic::new(token)?)),
@@ -326,5 +344,6 @@ async fn start_session(start: &StartConfig, player: Arc<RemotePlayback>) -> Resu
     };
     let cache = session::open_cache(&cfg)?;
     let likes = session::open_likes(&cache);
-    session::start(&cfg, api, player, cache, likes).await
+    let session = session::start(&cfg, api, player, cache, likes).await?;
+    Ok((session, relay))
 }

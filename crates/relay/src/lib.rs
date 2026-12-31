@@ -233,11 +233,33 @@ pub async fn bind_opts(
     token: impl Into<String>,
     options: Options,
 ) -> Result<Server> {
+    bind_relay(bind_addr, token.into(), options, None).await
+}
+
+/// A short-lived, single-room relay for a local tunnel connector.
+pub async fn bind_private(room: &str, token: &str) -> Result<Server> {
+    bind_relay(
+        "127.0.0.1:0",
+        token.to_owned(),
+        Options {
+            discoverable: false,
+            lan_share: false,
+        },
+        Some(room.to_owned()),
+    )
+    .await
+}
+
+async fn bind_relay(
+    bind_addr: &str,
+    token: String,
+    options: Options,
+    only_room: Option<String>,
+) -> Result<Server> {
     let Options {
         discoverable,
         lan_share,
     } = options;
-    let token = token.into();
     if token.trim().is_empty() {
         bail!(
             "не задан токен комнаты: без общего секрета релей не поднимается, \
@@ -266,7 +288,11 @@ pub async fn bind_opts(
         Arc::clone(&rooms),
         shutdown_rx.clone(),
     ));
-    let policy = Arc::new(Policy { token, lan_share });
+    let policy = Arc::new(Policy {
+        token,
+        lan_share,
+        only_room,
+    });
     let accept = tokio::spawn(accept_loop(listener, policy, rooms, shutdown_rx));
 
     Ok(Server {
@@ -413,6 +439,7 @@ fn encode_discovery(msg: &Discovery) -> Vec<u8> {
 /// What every connection is held to: the room secret, and whether the sharing
 /// map is brokered at all.
 struct Policy {
+    only_room: Option<String>,
     token: String,
     lan_share: bool,
 }
@@ -1398,6 +1425,10 @@ async fn session(
             if !secret_eq(token, &given) {
                 warn!(peer = id, %addr, "rejected: bad room token");
                 reject(tx, "unauthorized", "bad room token");
+                return Ok(());
+            }
+            if policy.only_room.as_ref().is_some_and(|allowed| allowed != &room) {
+                reject(tx, "bad_room", "this invitation is for another room");
                 return Ok(());
             }
             if room.is_empty() || room.len() > MAX_ROOM_LEN {

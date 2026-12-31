@@ -11,6 +11,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
+import { fromCommandLine, parseInvitation, QUICK_ROOM } from "../invitation";
+import { startTunnel } from "./quick-tunnel";
 import { readSettings, writeSetting } from "./storage";
 
 const BRIDGE_EXE = "ymsync-bridge.exe";
@@ -94,7 +96,40 @@ let bridge: ChildProcessWithoutNullStreams | null = null;
  * без этого считало бы, что вы не в комнате.
  */
 let lastStatus: { state: string; error?: string } = { state: "stopped" };
-let lastRoom: { room: string; relay: string; host: boolean } | null = null;
+let lastRoom: { room: string; relay: string; host: boolean; link?: string; quick: boolean } | null = null;
+let pending: string | null = null;
+let tunnel: { id: string; password: string; assets: string; close?: () => void } | null = null;
+let joinTimer: ReturnType<typeof setTimeout> | undefined;
+
+function clearSession() {
+  clearTimeout(joinTimer);
+  tunnel?.close?.();
+  tunnel = null;
+  lastRoom = null;
+  lastStart = null;
+  lastStatus = { state: "stopped" };
+  setFullSpeed(false);
+}
+
+function stopSession(error?: string) {
+  send({ t: "stop" });
+  clearSession();
+  lastStatus = { state: "stopped", error };
+  broadcast({ t: "status", ...lastStatus });
+}
+
+function openTunnel(id: string, port: number) {
+  const active = tunnel;
+  if (!active || active.id !== id || active.close || !Number.isInteger(port) || port < 1 || port > 65535) return;
+  clearTimeout(joinTimer);
+  active.close = startTunnel(active.assets, port, active.password, (link) => {
+    if (tunnel !== active || !lastRoom) return;
+    lastRoom.link = link;
+    broadcast({ t: "quick_link", link });
+  }, (error) => {
+    if (tunnel === active) stopSession(error);
+  });
+}
 /** Последний start, как он ушёл мосту: повторить его — значит получить комнату заново. */
 let lastStart: unknown = null;
 
@@ -111,7 +146,8 @@ function bridgePath(): string {
 
 function broadcast(message: unknown) {
   for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.isDestroyed()) window.webContents.send("yandexSync.event", message);
+    if (!window.isDestroyed() && !window.webContents.isDestroyed() &&
+        window.webContents.getURL().startsWith("music-application:")) window.webContents.send("yandexSync.event", message);
   }
 }
 
@@ -132,24 +168,44 @@ function ensureBridge(): ChildProcessWithoutNullStreams {
   bridge = child;
 
   readline.createInterface({ input: child.stdout }).on("line", (line) => {
-    if (!line.trim()) return;
+    if (bridge !== child || !line.trim()) return;
     try {
       const message = JSON.parse(line);
-      if (message?.t === "status") lastStatus = { state: message.state, error: message.error };
+      if (!lastRoom) return;
+      if (message?.t === "tunnel") return openTunnel(message.id, message.port);
+      if (message?.t === "status") {
+        // A previous session may finish shutting down after the next start.
+        if (message.state === "stopped") return;
+        if (message.state === "reconnecting" && tunnel) {
+          stopSession("Связь с локальной комнатой потеряна. Создайте её заново.");
+          return;
+        }
+        if (message.state === "connected" && !tunnel) clearTimeout(joinTimer);
+        if (lastRoom.quick && message.state === "reconnecting") {
+          if (lastStatus.state === "connected") {
+            joinTimer = setTimeout(() => stopSession("Комната закрыта или связь прервалась. Попросите новую ссылку."), 60000);
+          }
+          message.error = "Ожидаем комнату. Проверьте, что создатель ещё в сети.";
+        }
+        lastStatus = { state: message.state, error: message.error };
+      }
       broadcast(message);
     } catch {
-      console.warn("[YandexSync] непонятная строка от моста:", line);
+      console.warn("[YandexSync] не удалось обработать сообщение моста");
     }
   });
   readline.createInterface({ input: child.stderr }).on("line", (line) => console.log("[ymsync-bridge]", line));
 
   child.on("exit", (code, signal) => {
-    if (bridge === child) bridge = null;
-    lastStatus = { state: "stopped" };
-    setFullSpeed(false);
+    if (bridge !== child) return;
+    bridge = null;
+    clearSession();
     broadcast({ t: "bridge_exit", code, signal });
   });
   child.on("error", (error) => {
+    if (bridge !== child) return;
+    bridge = null;
+    clearSession();
     broadcast({ t: "status", state: "stopped", error: `мост YandexSync не запустился: ${error.message}` });
   });
   return child;
@@ -169,26 +225,60 @@ function setFullSpeed(on: boolean) {
 }
 
 export function setupYandexSync() {
+  pending = fromCommandLine(process.argv);
+  app.on("second-instance", (_event, args) => {
+    const link = fromCommandLine(args);
+    if (!link) return;
+    pending = link;
+    broadcast({ t: "invitation", link });
+  });
+  ipcMain.handle("yandexSync.dismiss", () => { pending = null; });
+
   app.on("browser-window-created", (_event, window) => {
     if (inRoom) window.webContents.setBackgroundThrottling(false);
   });
 
   ipcMain.handle("yandexSync.start", (_event, config: Record<string, unknown>) => {
+    if (lastRoom) return { ok: false, error: "Сначала выйдите из текущей комнаты." };
+    const host = config.quick === "host";
+    const guest = config.quick === "guest" && typeof config.link === "string" ? parseInvitation(config.link) : null;
+    if (config.quick && !host && !guest) return { ok: false, error: "Неверная ссылка." };
     try {
-      ensureBridge();
+      const child = ensureBridge();
+      if (host) tunnel = {
+        id: crypto.randomUUID(),
+        password: crypto.randomBytes(24).toString("base64url"),
+        assets: path.dirname(child.spawnfile),
+      };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
     // Кэш ядра (сайдкары треков, «Мне нравится») — в профиле приложения.
     const dataDir = path.join(app.getPath("userData"), "ymsync");
-    lastStart = { t: "start", config: { ...config, client_id: clientId(), data_dir: dataDir } };
-    send(lastStart);
-    lastRoom = { room: String(config.room ?? ""), relay: String(config.relay ?? ""), host: config.host === true };
+    const quick = host || !!guest;
+    const room = quick ? QUICK_ROOM : String(config.room ?? "");
+    const relay = guest?.relay ?? (host ? "" : String(config.relay ?? ""));
+    lastStart = { t: "start", config: {
+      room, relay, name: String(config.name ?? "").trim() || (quick ? (host ? "Создатель" : "Гость") : ""),
+      password: tunnel?.password ?? guest?.password ?? config.password,
+      host: !quick && config.host === true, host_port: quick ? 0 : config.host_port,
+      advertise: quick ? "" : config.advertise, tunnel_id: tunnel?.id,
+      yandex_token: config.yandex_token, client_id: quick ? crypto.randomUUID() : clientId(), data_dir: dataDir,
+    }};
+    lastRoom = { room, relay, host: quick ? host : config.host === true, quick, link: guest?.link };
+    lastStatus = { state: "connecting" };
+    if (!send(lastStart)) {
+      clearSession();
+      return { ok: false, error: "Не удалось запустить комнату." };
+    }
+    pending = null;
+    if (quick) joinTimer = setTimeout(() => stopSession(host ? "Локальная комната не запустилась." :
+      "Комната недоступна. Проверьте сеть или попросите новую ссылку."), 60000);
     setFullSpeed(true);
     return { ok: true };
   });
 
-  ipcMain.handle("yandexSync.state", () => ({ status: lastStatus, room: lastRoom }));
+  ipcMain.handle("yandexSync.state", () => ({ status: lastStatus, room: lastRoom, pending }));
 
   ipcMain.handle("yandexSync.rooms", (_event, relay: string, password: string) => listRooms(String(relay).trim(), String(password)));
 
@@ -200,10 +290,7 @@ export function setupYandexSync() {
   });
 
   ipcMain.handle("yandexSync.stop", () => {
-    send({ t: "stop" });
-    lastRoom = null;
-    lastStart = null;
-    setFullSpeed(false);
+    stopSession();
     return { ok: true };
   });
 
@@ -221,6 +308,7 @@ export function setupYandexSync() {
 
   app.on("before-quit", () => {
     // Мост прощается с комнатой сам; если не успеет — его закроет ОС вместе с нами.
+    clearSession();
     send({ t: "quit" });
   });
 }

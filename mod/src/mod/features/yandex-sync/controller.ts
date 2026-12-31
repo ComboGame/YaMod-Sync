@@ -102,6 +102,8 @@ export type SyncConfig = {
   name: string;
   host: boolean;
   host_port: number;
+  quick?: "host" | "guest";
+  link?: string;
   advertise: string;
 };
 
@@ -156,6 +158,9 @@ export type SyncState = {
   /** Комната, в которую входили последний раз: её название и сервер. */
   roomName: string | null;
   server: string | null;
+  quick?: "host" | "guest";
+  link?: string;
+  pending?: string | null;
 };
 
 const REPORT_EVERY_MS = 200;
@@ -216,7 +221,13 @@ export function hasYandexToken() {
   return yandexToken() !== "";
 }
 
+export function dismissInvite() {
+  setState({ pending: null });
+  void sync?.dismiss();
+}
+
 export async function connect(config: SyncConfig) {
+  if (state.session !== "stopped") return;
   if (!sync) {
     setState({ error: "мост YandexSync недоступен в этом окне" });
     return;
@@ -227,6 +238,9 @@ export async function connect(config: SyncConfig) {
     error: null,
     activity: null,
     roomName: config.room,
+    quick: config.quick,
+    link: config.link,
+    pending: null,
     server: config.host ? "этот компьютер" : config.relay,
   });
   const result = await sync.start({ ...config, yandex_token: yandexToken() });
@@ -242,7 +256,7 @@ export async function disconnect() {
   await sync?.stop();
   stopReporting();
   void sonata.setRate(1);
-  setState({ session: "stopped", room: null, activity: null });
+  setState({ session: "stopped", room: null, error: null, activity: null, quick: undefined, link: undefined });
 }
 
 export function command(cmd: RoomCommand) {
@@ -796,12 +810,15 @@ function rememberWhatWasPlaying() {
  * плеером. Окно узнаёт об этом у main-процесса и продолжает с того же места,
  * вместо того чтобы показывать «не в комнате» поверх играющей комнаты.
  */
-void sync?.state?.().then(async ({ status, room }) => {
-  if (state.session !== "stopped" || (status.state !== "connected" && status.state !== "reconnecting")) return;
+export const restoredSession = sync?.state?.().then(async ({ status, room, pending }) => {
+  if (pending) setState({ pending });
+  if (state.session !== "stopped" || status.state === "stopped") return;
   setState({
     session: status.state as SessionState,
     error: status.error ?? null,
     roomName: room?.room ?? null,
+    quick: room?.quick ? (room.host ? "host" : "guest") : undefined,
+    link: room?.link,
     server: room ? (room.host ? "этот компьютер" : room.relay) : null,
   });
   startReporting();
@@ -814,11 +831,18 @@ void sync?.state?.().then(async ({ status, room }) => {
 
 sync?.onEvent((message: any) => {
   switch (message.t) {
+    case "invitation":
+      setState({ pending: message.link });
+      break;
+    case "quick_link":
+      if (state.quick === "host") setState({ link: message.link });
+      break;
     case "status": {
       if (message.state !== "connected" && message.state !== state.session) roomLoads.reset();
       setState({
         session: message.state,
-        error: message.error ?? (message.state === "connected" ? null : state.error),
+        ...(message.state === "stopped" ? { quick: undefined, link: undefined } : {}),
+        error: message.error ?? (message.state === "connected" || message.state === "stopped" ? null : state.error),
         room: message.state === "stopped"
           ? null
           : state.room && message.state !== "connected"
@@ -866,6 +890,8 @@ sync?.onEvent((message: any) => {
       setState({
         session: "stopped",
         room: null,
+        quick: undefined,
+        link: undefined,
         error: state.session === "stopped" ? null : "процесс YandexSync завершился",
       });
       break;

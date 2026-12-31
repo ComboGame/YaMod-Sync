@@ -101,9 +101,9 @@ function RoomScreen({ sync }: { sync: SyncState }) {
       <div className="grid items-start gap-3 md:grid-cols-2">
         <WaveCard room={room} />
         <Card>
-          <CardTitle title={sync.roomName ?? "Комната"} description={room.hosting ? `На этом компьютере: ${room.hosting}` : (sync.server ?? undefined)} />
+          <CardTitle title={sync.roomName ?? "Комната"} description={sync.quick ? "По ссылке через Cloudflare" : room.hosting ? `На этом компьютере: ${room.hosting}` : (sync.server ?? undefined)} />
           <Button variant="destructive" className="w-full" onClick={() => void disconnect()}>
-            <LogOut /> Выйти из комнаты
+            <LogOut /> {sync.quick === "host" ? "Закрыть комнату для всех" : "Выйти из комнаты"}
           </Button>
           {timings.length > 0 && <p className="text-muted-foreground mt-3 text-xs leading-relaxed">{timings.join(" · ")}</p>}
         </Card>
