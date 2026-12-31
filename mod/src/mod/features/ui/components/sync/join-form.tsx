@@ -82,7 +82,7 @@ function RoomRow({ room, current, disabled, onJoin }: { room: RoomListing; curre
   );
 }
 
-export function JoinForm() {
+export function JoinForm({ compact = false }: { compact?: boolean } = {}) {
   const sync = useSync();
   const ids = {
     relay: useId(),
@@ -150,9 +150,9 @@ export function JoinForm() {
   const exists = listed.some((room) => room.name === freshName);
 
   return (
-    <div className="mx-auto flex w-full max-w-[460px] flex-col gap-4 rounded-lg border border-surface-4 bg-surface-3 p-5 shadow-[var(--ms-shadow-card)]">
+    <div className={cn("mx-auto flex w-full max-w-[460px] flex-col gap-4", !compact && "rounded-lg border border-surface-4 bg-surface-3 p-5 shadow-[var(--ms-shadow-card)]")}>
       <div>
-        <h2 className="text-strong text-xl font-bold">Слушать вместе</h2>
+        {!compact && <h2 className="text-strong text-xl font-bold">Слушать вместе</h2>}
         <p className="text-muted-foreground mt-1 text-[13px] leading-snug">
           В комнату можно войти без Плюса. «Мою волну» запускает участник с подпиской. Каждый слышит только треки,
           доступные его аккаунту. Пауза, перемотка и очередь — общие.

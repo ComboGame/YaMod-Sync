@@ -1,5 +1,5 @@
 {
-  "name": "yandex-music-sync",
+  "name": "yandex-music-x-desktop",
   "module": "index.ts",
   "type": "module",
   "private": true,

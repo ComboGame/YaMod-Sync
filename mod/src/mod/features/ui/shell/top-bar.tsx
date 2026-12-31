@@ -18,12 +18,14 @@ import {
   Ticket,
   TrendingUp,
   User,
+  Users,
 } from "lucide-react";
 
 import { updateReady, useUpdate } from "@ui/hooks/use-update";
 import { BrandMark } from "./brand";
 import { navigate, useRoute, type Section } from "./route";
-import { openSettings } from "./shell-state";
+import { useSync } from "@ui/hooks/use-sync";
+import { openSettings, setShell, useShell } from "./shell-state";
 
 const ICONS: Record<Section, typeof Search> = {
   wave: AudioWaveform,
@@ -89,10 +91,10 @@ function UpdatePill() {
       style={NO_DRAG}
       aria-label={`Вышла версия ${update!.version}: открыть обновления`}
       title={`Обновление ${update!.version}`}
-      className="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-brand px-2 text-[13px] font-semibold text-black transition-[filter] outline-none hover:brightness-110 focus-visible:ring-[3px] focus-visible:ring-brand-soft min-[640px]:px-3"
+      className="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-brand px-2 text-[13px] font-semibold text-black transition-[filter] outline-none hover:brightness-110 focus-visible:ring-[3px] focus-visible:ring-brand-soft min-[1280px]:px-3"
     >
       <Download className="size-4" aria-hidden />
-      <span className="hidden whitespace-nowrap min-[640px]:inline">Обновление {update!.version}</span>
+      <span className="hidden whitespace-nowrap min-[1560px]:inline">Обновление {update!.version}</span>
     </button>
   );
 }
@@ -103,21 +105,25 @@ function UpdatePill() {
  */
 export function TopBar() {
   const route = useRoute();
+  const { together } = useShell();
+  const sync = useSync();
+  const count = sync.room?.listeners.length ?? 0;
   const history = useHistoryState();
   const Icon = ICONS[route.section];
   return (
-    <header style={DRAG} className="flex h-12 items-center gap-1 pr-2 select-none min-[560px]:gap-2">
+    <header style={DRAG} className="flex h-[var(--ms-topbar)] items-center gap-1 pr-2 select-none min-[560px]:gap-2">
       <button
         type="button"
-        onClick={() => navigate("/")}
-        aria-label="Яндекс Музыка: на главную"
+        onClick={() => { setShell({ nativeWave: false }); navigate("/"); }}
+        aria-label="Яндекс Музыка X, на главную"
         title="На главную"
         style={NO_DRAG}
-        className="flex h-12 w-16 shrink-0 cursor-pointer items-center justify-center outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft"
+        className="flex h-12 px-2 min-[540px]:px-3 gap-2 shrink-0 cursor-pointer items-center justify-center outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft"
       >
-        <BrandMark className="size-7" />
+        <BrandMark className="size-8 min-[740px]:size-10" />
+        <span className="hidden min-[760px]:block text-strong text-[18px] tracking-tight font-bold">Яндекс Музыка X</span>
       </button>
-      <div className="flex items-center gap-1.5">
+      <div className="hidden min-[470px]:flex items-center gap-1.5">
         <RoundButton label="Назад" onClick={() => history.back && window.history.back()} disabled={!history.back}>
           <ChevronLeft className="size-4" />
         </RoundButton>
@@ -125,7 +131,7 @@ export function TopBar() {
           <ChevronRight className="size-4" />
         </RoundButton>
       </div>
-      <nav aria-label="Где вы" className="ml-2 hidden min-w-0 items-center gap-2 text-[15px] font-semibold min-[560px]:flex">
+      <nav aria-label="Где вы" className="ml-2 hidden min-w-0 overflow-hidden items-center gap-2 text-[15px] font-semibold min-[1240px]:flex">
         <Icon className="text-foreground size-[18px] shrink-0" aria-hidden />
         <span className="text-strong shrink-0">{route.title}</span>
         {route.detail && (
@@ -141,12 +147,23 @@ export function TopBar() {
         onClick={() => navigate("/search")}
         style={NO_DRAG}
         aria-label="Поиск"
-        className="hidden h-8 w-52 shrink-0 cursor-pointer items-center gap-2 rounded-full border border-surface-4 bg-surface-2 px-3 text-[13px] text-muted-foreground transition-colors outline-none hover:border-surface-5 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-brand-soft min-[900px]:flex"
+        className="hidden h-8 w-52 shrink-0 cursor-pointer items-center gap-2 rounded-full border border-surface-4 bg-surface-2 px-3 text-[13px] text-muted-foreground transition-colors outline-none hover:border-surface-5 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-brand-soft min-[1150px]:flex"
       >
         <Search className="size-4" aria-hidden />
         <span className="truncate whitespace-nowrap">Поиск музыки</span>
       </button>
-      <UpdatePill />
+      <div className="hidden min-[440px]:contents"><UpdatePill /></div>
+      <button
+        type="button"
+        style={NO_DRAG}
+        aria-label="Слушать вместе"
+        aria-expanded={together}
+        onClick={() => setShell({ together: !together, invite: false })}
+        className="flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-brand-soft px-1.5 min-[440px]:px-3 text-sm font-semibold text-brand hover:brightness-125 focus-visible:ring-2 focus-visible:ring-brand"
+      >
+        <Users className="size-[18px]" />
+        Вместе{count > 0 && <span className="hidden min-[450px]:inline">· {count}</span>}
+      </button>
       <button
         type="button"
         onClick={() => openSettings("features")}
@@ -157,7 +174,7 @@ export function TopBar() {
         className="flex h-8 shrink-0 cursor-pointer items-center gap-2 rounded-full border border-surface-4 px-2 text-[13px] font-semibold whitespace-nowrap text-foreground transition-colors outline-none hover:bg-surface-4 hover:text-strong focus-visible:ring-[3px] focus-visible:ring-brand-soft min-[560px]:px-3"
       >
         <Sparkles className="size-4 text-brand" aria-hidden />
-        <span className="hidden min-[560px]:inline">Возможности</span>
+        <span className="hidden min-[1450px]:inline">Возможности</span>
       </button>
     </header>
   );

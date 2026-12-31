@@ -2,11 +2,11 @@
 
 Гайд для случая, когда вы с друзьями в разных сетях и хотите слушать вместе.
 Комнату держит не чей-то компьютер, а сервер в интернете. Все подключаются к
-нему из Яндекс Музыки Sync, и у всех синхронно играют очередь, позиция, пауза,
+нему из Яндекс Музыки X, и у всех синхронно играют очередь, позиция, пауза,
 переключения и «Моя волна».
 
 ```
- ваша Яндекс Музыка Sync ──┐                ┌── Яндекс Музыка Sync друга
+ ваша Яндекс Музыка X ──┐                ┌── Яндекс Музыка X друга
                            └──► VDS: relay ◄┘
           звук каждый получает сам — со своего аккаунта Яндекса
 ```
@@ -71,7 +71,7 @@ systemctl restart docker
 ## 2. Код на сервер
 
 ```bash
-git clone https://github.com/ComboGame/YaMod-Sync.git /opt/yamod-sync
+git clone https://github.com/ComboGame/YandexMusicX-Desktop.git /opt/yamod-sync
 cd /opt/yamod-sync
 ```
 
@@ -86,7 +86,7 @@ cd /opt/yamod-sync
 cp /opt/yamod-sync/.env /root/ymsync.env
 cd /opt/yamod-sync && docker compose down
 cd / && rm -rf /opt/yamod-sync
-git clone https://github.com/ComboGame/YaMod-Sync.git /opt/yamod-sync
+git clone https://github.com/ComboGame/YandexMusicX-Desktop.git /opt/yamod-sync
 cp /root/ymsync.env /opt/yamod-sync/.env && chmod 600 /opt/yamod-sync/.env
 ```
 
@@ -190,10 +190,10 @@ Let's Encrypt.
 
 Каждый участник:
 
-1. Устанавливает Яндекс Музыку Sync из
-   [Releases](https://github.com/ComboGame/YaMod-Sync/releases) и входит в свой
-   аккаунт Яндекса с Плюсом.
-2. Открывает настройки мода → **«Подключение»** и вписывает:
+1. Устанавливает Яндекс Музыку X из
+   [Releases](https://github.com/ComboGame/YandexMusicX-Desktop/releases) и входит в свой
+   аккаунт Яндекса. Для запуска «Моей волны» ведущему нужен Плюс.
+2. Нажимает **«Вместе»** в верхней панели и вводит данные подключения.
    - **адрес сервера**: `ws://IP_СЕРВЕРА:8787` или `wss://ваш.домен`;
    - **пароль**: значение `YMSYNC_ROOM_TOKEN` из `.env`;
    - **ник** — как его увидят остальные.

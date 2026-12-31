@@ -13,25 +13,25 @@
  * слой, тем светлее.
  */
 :host {
-  --ms-surface-1: #000000;
+  --ms-surface-1: #050707;
   --ms-surface-1-5: #050506;
-  --ms-surface-2: #09090a;
-  --ms-surface-2-5: #0c0d11;
-  --ms-surface-3: #101013;
-  --ms-surface-4: #1b1b20;
-  --ms-surface-5: #25262b;
+  --ms-surface-2: #0b0e0d;
+  --ms-surface-2-5: #0b0e0d;
+  --ms-surface-3: #101312;
+  --ms-surface-4: #1c2220;
+  --ms-surface-5: #29312f;
 
   --ms-text-strong: #ffffff;
-  --ms-text: #b0bac5;
-  --ms-text-muted: #96a2b0;
+  --ms-text: #bdc9c4;
+  --ms-text-muted: #9daaa6;
 
-  --ms-brand: #1bd96a;
-  --ms-brand-hover: #42e686;
+  --ms-brand: #4ff294;
+  --ms-brand-hover: #8ffcb9;
   --ms-on-brand: #000000;
-  --ms-brand-soft: rgba(27, 217, 106, 0.2);
-  --ms-brand-highlight: rgba(27, 217, 106, 0.25);
+  --ms-brand-soft: rgba(79, 242, 148, 0.2);
+  --ms-brand-highlight: rgba(79, 242, 148, 0.25);
   --ms-brand-gradient: linear-gradient(0deg, rgba(22, 66, 51, 0.15) 0%, rgba(55, 137, 73, 0.1) 100%);
-  --ms-button-gradient: linear-gradient(180deg, #1b1b20 0%, #25262b 100%);
+  --ms-button-gradient: linear-gradient(180deg, #1c2220 0%, #29312f 100%);
   --ms-red: #ed4661;
   --ms-orange: #e08325;
 
@@ -141,4 +141,57 @@
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+.ymx-home {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+  background: radial-gradient(ellipse at 48% 38%, #123b2b88, transparent 58%), var(--ms-surface-1);
+}
+.ymx-hero {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  text-align: center;
+  gap: 10px;
+  padding: 12px 0;
+}
+.ymx-hero h1 {
+  font-size: clamp(30px, 6cqw, 76px);
+  letter-spacing: -.055em;
+  font-weight: 790;
+  line-height: 1.06;
+  color: var(--ms-text-strong);
+}
+.ymx-hero p { font-size: 15px; }
+.ymx-actions, .ymx-player, .ymx-progress { display: flex; align-items: center; gap: 12px; }
+.ymx-actions { flex-wrap: wrap; margin-top: 12px; justify-content: center; }
+.ymx-actions > button[aria-label] > span { box-shadow: 0 0 0 3px #0b1110; }
+.ymx-player {
+  background: var(--ms-surface-2);
+  border-top: 1px solid var(--ms-surface-5);
+  padding: 16px 3%;
+  gap: clamp(6px, 1.5cqw, 24px);
+}
+.ymx-player > button:first-child { flex: 1 1 28%; }
+.ymx-quality, .ymx-progress { color: var(--ms-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.ymx-progress { flex: 1.5 1 38%; }
+.ymx-progress input { display: block; min-width: 24px; width: 100%; height: 5px; accent-color: var(--ms-brand); cursor: pointer; }
+@container (max-width: 740px) {
+  .ymx-quality, .ymx-like { display: none; }
+  .ymx-player { padding: 12px; }
+  .ymx-hero h1 { font-size: clamp(28px, 7cqw, 40px); }
+}
+@container (max-width: 530px) {
+  .ymx-progress { flex: 1 0 100%; }
+  .ymx-player { flex-wrap: wrap; }
+  .ymx-actions { gap: 7px; margin-top: 4px; }
+  .ymx-actions [data-slot="button"] { font-size: 13px; padding-inline: 10px; height: 36px; }
+  .ymx-hero { gap: 6px; }
 }

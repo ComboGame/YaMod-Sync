@@ -9,7 +9,7 @@ const { DiscordRPC } = await import("./discord-rpc");
 test("Discord settings include separate toggles for both public links and a labelled short status", () => {
   const html = renderToStaticMarkup(<DiscordRPC />);
   expect(html).toContain("Кнопка «Открыть трек»");
-  expect(html).toContain("Кнопка «Яндекс Музыка Sync»");
+  expect(html).toContain("Кнопка «Яндекс Музыка X»");
   expect(html).toContain("Короткий статус");
   expect(html).toContain("Только другие пользователи Discord видят кнопки");
   expect(html.match(/role="switch"/g)).toHaveLength(3);

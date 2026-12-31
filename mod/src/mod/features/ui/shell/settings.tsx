@@ -28,7 +28,7 @@ import { clientVersion, openSettings, setShell, type SettingsScreen } from "./sh
 
 import modVersion from "../../../../../VERSION?raw";
 
-const REPO_URL = "https://github.com/ComboGame/YaMod-Sync";
+const REPO_URL = "https://github.com/ComboGame/YandexMusicX-Desktop";
 
 type Item = { id: SettingsScreen; label: string; icon: typeof Radio };
 
@@ -166,7 +166,7 @@ function SystemScreen({ devtools }: { devtools: boolean }) {
       <Card>
         <CardTitle title="О моде" />
         <p className="text-muted-foreground text-[13px] leading-snug">
-          Яндекс Музыка со встроенным YandexSync. Треки играют с вашего аккаунта: мод не открывает платное и не
+          Яндекс Музыка X для Windows с режимом «Вместе». Треки играют с вашего аккаунта: мод не открывает платное и не
           скачивает треки. Синхрон — ядро ym-sync, интерфейс и патчер выросли из Yandex Music Mod.
         </p>
         <Button variant="secondary" size="sm" className="mt-3" onClick={() => window.open(REPO_URL, "_blank", "noreferrer")}>
@@ -280,7 +280,7 @@ export function SettingsModal({ screen, devtools }: { screen: SettingsScreen; de
             <div className="flex items-center gap-2.5 border-t border-surface-4 px-5 py-3.5">
               <BrandMark className="size-6 shrink-0" />
               <div className="text-muted-foreground min-w-0 text-xs leading-snug">
-                <div className="text-foreground truncate font-semibold">Яндекс Музыка Sync {modVersion.trim()}</div>
+                <div className="text-foreground truncate font-semibold">Яндекс Музыка X {modVersion.trim()}</div>
                 <div className="truncate">{version ? `Клиент ${version}` : "Клиент Яндекс Музыки"}</div>
               </div>
             </div>

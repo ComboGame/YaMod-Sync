@@ -27,7 +27,7 @@ export function DiscordRPC() {
     <PanelSection title="Discord" description="Только другие пользователи Discord видят кнопки в вашем статусе.">
       <StoredSwitch storageKey={DISCORD_SETTINGS.enabled} fallback={true} title="Показывать, что играет" hint="Трек и исполнитель в профиле Discord" />
       <StoredSwitch storageKey={DISCORD_SETTINGS.showTrackButton} fallback={true} title="Кнопка «Открыть трек»" />
-      <StoredSwitch storageKey={DISCORD_SETTINGS.showModButton} fallback={true} title="Кнопка «Яндекс Музыка Sync»" />
+      <StoredSwitch storageKey={DISCORD_SETTINGS.showModButton} fallback={true} title="Кнопка «Яндекс Музыка X»" />
       <SettingRow title="Короткий статус" hint="Что видно в списке участников Discord" htmlFor={displayId}>
         <Select value={display} onValueChange={(value) => {
           const next = statusDisplay(value);

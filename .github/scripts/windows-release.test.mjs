@@ -129,3 +129,14 @@ test("ignores changes exclusively in integration tests", (t) => {
   commit("Test only", "crates/bridge/tests/test.rs", "// test\n");
   assert.equal(run().output.build, "false");
 });
+
+test("a minor version bump takes precedence over the next automatic patch", (t) => {
+  const { commit, run, git } = fixture(t);
+  git("tag", "mod-v1.2.14");
+  commit("Select the minor release", "mod/VERSION", "1.3.0\n");
+  commit("New desktop identity", "mod/src/player.ts", "new UI\n");
+  assert.equal(run().output.tag, "mod-v1.3.0");
+  git("tag", "mod-v1.3.0");
+  commit("Next fix", "mod/src/player.ts", "updated UI\n");
+  assert.equal(run().output.tag, "mod-v1.3.1");
+});

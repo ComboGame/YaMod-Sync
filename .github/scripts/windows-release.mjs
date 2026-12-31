@@ -58,7 +58,11 @@ if (event === "workflow_dispatch") {
       version = tags[0].slice(5);
     } else if (tags.length > 0) {
       const [major, minor, patch] = tags[0].slice(5).split(".");
-      version = `${major}.${minor}.${BigInt(patch) + 1n}`;
+      const next = `${major}.${minor}.${BigInt(patch) + 1n}`;
+      // An explicit version bump (e.g. 1.3.0) is a floor for automatic builds.
+      const parts = next.split(".").map(BigInt);
+      const diff = local.split(".").map((n, i) => BigInt(n) - parts[i]).find((n) => n !== 0n);
+      version = diff > 0n ? local : next;
     }
     changes = changesSince(latest);
     build = publish = true;

@@ -11,6 +11,8 @@ import { FixedHost } from "@ui/shell/fixed-host";
 import { RailSettingsButton } from "@ui/shell/rail";
 import { SettingsModal } from "@ui/shell/settings";
 import { openSettings, useShell } from "@ui/shell/shell-state";
+import { Together } from "@ui/shell/together";
+import { WaveHome } from "@ui/shell/wave-home";
 import { TopBar } from "@ui/shell/top-bar";
 import { markRoom } from "@ui/client-tweaks";
 import { waveOwner } from "~/mod/features/yandex-sync";
@@ -109,9 +111,11 @@ export default function App() {
       <ArchiveNowPlaying />
       {slot && <ShadowPortal host={slot}><RailSettingsButton /></ShadowPortal>}
       {/* Справа остаются кнопки окна клиента: три по 2.75rem. */}
-      <FixedHost id="ymsync-topbar" style={{ top: "0", left: "0", right: "8.25rem", height: "3rem", zIndex: "703" }}>
+      <FixedHost id="ymsync-topbar" style={{ top: "0", left: "0", right: "8.25rem", height: "var(--ms-topbar)", zIndex: "703" }}>
         <TopBar />
       </FixedHost>
+      <WaveHome />
+      {shell.together && <Together />}
       {shell.settings && <SettingsModal screen={shell.settings} devtools={devtools} />}
       <Toaster position="bottom-right" />
     </>

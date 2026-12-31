@@ -15,7 +15,7 @@ import { downloadInstaller } from "./update-download";
 
 declare const __MOD_VERSION__: string;
 
-const REPO = "ComboGame/YaMod-Sync";
+const REPO = "ComboGame/YandexMusicX-Desktop";
 const TAG_PREFIX = "mod-v";
 /** Первая проверка — чуть погодя, чтобы не мешать запуску; дальше — раз в 6 часов. */
 const FIRST_CHECK_MS = 15_000;
@@ -71,7 +71,7 @@ export function newer(candidate: string, than: string): boolean {
 
 async function github<T>(url: string): Promise<T> {
   const response = await net.fetch(url, {
-    headers: { "User-Agent": `YandexMusicSync/${current}`, Accept: "application/vnd.github+json" },
+    headers: { "User-Agent": `YandexMusicX/${current}`, Accept: "application/vnd.github+json" },
     credentials: "omit",
     signal: AbortSignal.timeout(15_000),
   });
@@ -88,7 +88,8 @@ export async function checkForUpdate(): Promise<UpdateState> {
       .filter((r) => !r.draft && !r.prerelease && r.tag_name.startsWith(TAG_PREFIX))
       .map((r) => ({ release: r, version: r.tag_name.slice(TAG_PREFIX.length) }))
       .sort((a, b) => (newer(a.version, b.version) ? -1 : newer(b.version, a.version) ? 1 : 0))[0];
-    const installer = latest?.release.assets.find((a) => /^YandexMusicSync-Setup-.*\.exe$/.test(a.name));
+    const installer = latest?.release.assets.find((a) => /^YandexMusicX-Setup-.*\.exe$/.test(a.name))
+      ?? latest?.release.assets.find((a) => /^YandexMusicSync-Setup-.*\.exe$/.test(a.name));
     if (!latest || !installer || !newer(latest.version, current)) {
       release = null;
       setState({ status: "latest", current, checkedAt: Date.now() });
@@ -137,8 +138,8 @@ export async function installUpdate(): Promise<UpdateState> {
   try {
     setState({ ...base, status: "downloading", progress: 0, error: undefined });
     const expected = await expectedSum(installer, sums);
-    folder = await mkdtemp(path.join(app.getPath("temp"), "YandexMusicSync-update-"));
-    target = path.join(folder, "YandexMusicSync-Setup.exe");
+    folder = await mkdtemp(path.join(app.getPath("temp"), "YandexMusicX-update-"));
+    target = path.join(folder, "YandexMusicX-Setup.exe");
     await downloadInstaller(installer, target, expected, (progress) => {
       setState({ ...base, status: "downloading", progress, error: undefined });
     }, (url, init) => net.fetch(url, init));

@@ -111,10 +111,10 @@ export function ListenerList({ room, compact = false }: { room: RoomSnapshot; co
               if (el) refs.current.set(row.key, el);
               else refs.current.delete(row.key);
             }}
-            className={cn("flex items-center gap-3 rounded-md", compact ? "" : "px-2 py-2 hover:bg-surface-4", row.leaving && "pointer-events-none")}
+            className={cn("flex items-center gap-3 rounded-md", compact ? "flex-wrap gap-1.5 py-2" : "px-2 py-2 hover:bg-surface-4", row.leaving && "pointer-events-none")}
           >
             <Avatar name={row.name} you={row.you} size={compact ? 28 : 36} />
-            <span className="text-strong min-w-0 flex-1 truncate text-sm">{row.name}</span>
+            <span className="text-strong min-w-14 flex-1 truncate text-sm">{row.name}</span>
             <span className="flex shrink-0 items-center gap-1">
               {row.you && <Badge tone="brand">вы</Badge>}
               {row.admin && <Badge>админ</Badge>}

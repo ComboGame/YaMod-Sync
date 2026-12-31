@@ -17,7 +17,7 @@ const __projectRoot = path.resolve(__dirname, "..", "..");
 /** Версия Electron, на которой собрана Яндекс Музыка 5.132.0. */
 const ELECTRON_VERSION = "38.2.2";
 
-const MOD_PRODUCT_NAME = "Яндекс Музыка Sync";
+const MOD_PRODUCT_NAME = "Яндекс Музыка X";
 const MOD_APP_ID = "ru.yandex.desktop.music.mod.sync";
 const BRIDGE_EXE = "ymsync-bridge.exe";
 
@@ -120,9 +120,9 @@ export async function processBuild(build: AppBuild, options: ProcessOptions) {
   if (packageJson.version !== build.version) {
     throw new Error(`ожидалась Яндекс Музыка ${build.version}, в app.asar указана версия ${packageJson.version}`);
   }
-  packageJson.name = "YandexMusicSync";
+  packageJson.name = "YandexMusicX";
   packageJson.productName = MOD_PRODUCT_NAME;
-  packageJson.description = "Яндекс Музыка с совместным прослушиванием YandexSync";
+  packageJson.description = "Яндекс Музыка X для Windows с совместным прослушиванием";
   packageJson.devDependencies = { electron: ELECTRON_VERSION };
   packageJson.build = {
     appId: MOD_APP_ID,
@@ -139,7 +139,7 @@ export async function processBuild(build: AppBuild, options: ProcessOptions) {
     nsis: {
       oneClick: false,
       allowToChangeInstallationDirectory: true,
-      artifactName: "YandexMusicSync-Setup-${version}.${ext}",
+      artifactName: "YandexMusicX-Setup-${version}.${ext}",
       shortcutName: MOD_PRODUCT_NAME,
     },
   };
@@ -166,7 +166,17 @@ export async function processBuild(build: AppBuild, options: ProcessOptions) {
     'titleBarStyle: __yandexMusicModSettings()["devtools/systemToolbar"] ? undefined : "hidden",',
   );
   indexJs =
-    `const __yandexMusicModSettings = () => {
+    `// Keep existing Electron profiles when the display name changes. Explicit profile overrides win.
+{
+  const { app } = require("electron");
+  const path = require("node:path");
+  const profile = path.join(app.getPath("appData"), "Яндекс Музыка Sync");
+  if (!app.commandLine.hasSwitch("user-data-dir") && require("node:fs").existsSync(profile)) {
+    app.setPath("userData", profile);
+    app.setPath("sessionData", profile);
+  }
+}
+const __yandexMusicModSettings = () => {
   try {
     const file = require("node:path").join(require("electron").app.getPath("userData"), "mod_settings.json");
     return JSON.parse(require("node:fs").readFileSync(file, "utf8"));
@@ -441,8 +451,7 @@ export async function processBuild(build: AppBuild, options: ProcessOptions) {
   log(`[5] Ресурсы и мост YandexSync`);
   const assetsDir = path.join(buildModdedDir, "assets");
   fs.cpSync(path.join(resourcesDir, "assets"), assetsDir, { recursive: true });
-  // Иконки мода поверх клиентских: та же звезда, но в зелёном акценте
-  // (branding/, собраны scripts/green-icons.py). icon.ico — окно, ярлык и установщик.
+  // Знак X для окна, трея, ярлыков и установщика.
   fs.cpSync(path.join(__projectRoot, "branding"), assetsDir, { recursive: true });
   fs.copyFileSync(await locateBridge(log), path.join(assetsDir, BRIDGE_EXE));
   log(`✔️   ${BRIDGE_EXE} в assets`);

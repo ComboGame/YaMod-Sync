@@ -1,0 +1,112 @@
+import { useEffect, useLayoutEffect, useState } from "react";
+import { Check, Copy, LogOut, UserPlus, X } from "lucide-react";
+import { Button } from "@ui/components/ui/button";
+import { JoinForm } from "@ui/components/sync/join-form";
+import { ListenerList } from "@ui/components/sync/listeners";
+import { QueueList } from "@ui/components/sync/queue";
+import { WaveCard } from "@ui/components/sync/wave-card";
+import { SyncDot, syncState } from "@ui/components/sync/now-playing";
+import { useSync } from "@ui/hooks/use-sync";
+import { disconnect, type SyncState } from "~/mod/features/yandex-sync";
+import { FixedHost } from "./fixed-host";
+import { getShell, setShell, useShell } from "./shell-state";
+import { roomDetails } from "./room-details";
+
+function Connected({ sync }: { sync: SyncState }) {
+  const room = sync.room!;
+  const shell = useShell();
+  const [copied, setCopied] = useState<"ok" | "failed" | null>(null);
+  const details = roomDetails(room.hosting || sync.server, sync.roomName);
+  const status = syncState(room);
+  const notice = sync.activity || room.notice;
+  useEffect(() => {
+    if (!copied) return;
+    const timeout = window.setTimeout(() => setCopied(null), 2600);
+    return () => clearTimeout(timeout);
+  }, [copied]);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(details);
+      setCopied("ok");
+    } catch {
+      setCopied("failed");
+    }
+  }
+  return (
+    <>
+      <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+        <SyncDot tone={sync.session === "reconnecting" ? "catching" : status.tone} />
+        {sync.session === "reconnecting" ? "Переподключаемся…" : status.text}
+      </div>
+      <Button variant="secondary" aria-expanded={shell.invite} onClick={() => setShell({ invite: !shell.invite })}>
+        <UserPlus /> Пригласить друзей
+      </Button>
+      {shell.invite && (
+        <div className="flex flex-col gap-2 rounded-md bg-surface-2 p-3 text-[13px]">
+          {details ? (
+            <>
+              <p className="whitespace-pre-line break-all select-text text-strong">{details}</p>
+              <Button size="sm" onClick={copy}>
+                {copied === "ok" ? <Check /> : <Copy />} {copied === "ok" ? "Скопировано" : "Скопировать адрес и название"}
+              </Button>
+              {copied === "failed" && <p role="alert">Выделите и скопируйте данные вручную.</p>}
+              <p>Передайте пароль отдельно. {room.hosting && "Для входа нужна общая сеть или доступ к порту."}</p>
+            </>
+          ) : <p>Уточните адрес у владельца сервера. Пароль передайте отдельно.</p>}
+        </div>
+      )}
+      <div className="flex gap-5 border-b border-surface-5">
+        {(["queue", "people", "wave"] as const).map((id) => (
+          <button key={id} aria-pressed={shell.tab === id} onClick={() => setShell({ tab: id })}
+            className="cursor-pointer border-b-2 border-transparent pb-2 text-[13px] font-semibold text-muted-foreground hover:text-strong aria-pressed:border-brand aria-pressed:text-strong">
+            {id === "queue" ? "Очередь" : id === "people" ? "Участники" : "Волна"}
+          </button>
+        ))}
+      </div>
+      <div className="min-h-32 flex-1 overflow-y-auto overscroll-contain" key={shell.tab}>
+        {shell.tab === "queue" && (room.queue.length ? <QueueList room={room} /> :
+          <p className="text-sm">Включите трек или альбом в приложении или запустите «Мою волну» на вкладке «Волна».</p>)}
+        {shell.tab === "people" && <ListenerList room={room} compact />}
+        {shell.tab === "wave" && <WaveCard room={room} />}
+      </div>
+      {notice && <p role="status" className="text-[13px] text-muted-foreground">{notice}</p>}
+      <div className="flex flex-wrap items-center justify-between gap-1 border-t border-surface-5 pt-3">
+        <Button size="sm" variant="ghost" onClick={() => setShell({ settings: "room" })}>Плеер комнаты</Button>
+        <Button size="sm" variant="ghost" onClick={() => void disconnect()}><LogOut /> Выйти</Button>
+      </div>
+    </>
+  );
+}
+
+export function Together() {
+  const sync = useSync();
+  const connected = sync.room && (sync.session === "connected" || sync.session === "reconnecting");
+  useEffect(() => {
+    if (sync.session === "stopped") setShell({ invite: false, tab: "queue" });
+  }, [sync.session]);
+  useLayoutEffect(() => {
+    document.documentElement.classList.add("ymx-docked");
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented && !getShell().settings &&
+          !event.composedPath().some((el) => el instanceof Element && el.getAttribute("role") === "listbox")) {
+        setShell({ together: false, invite: false });
+      }
+    };
+    window.addEventListener("keydown", escape);
+    return () => {
+      document.documentElement.classList.remove("ymx-docked");
+      window.removeEventListener("keydown", escape);
+    };
+  }, []);
+  return (
+    <FixedHost id="ymx-together" style={{ top: "var(--ms-topbar)", right: "0", bottom: "0", width: "min(100vw, var(--ymx-panel))", zIndex: "701" }}>
+      <aside className="absolute inset-0 flex flex-col gap-4 overflow-y-auto border-l border-t border-surface-5 bg-surface-3 p-5" aria-label="Слушать вместе">
+        <div className="flex shrink-0 items-center justify-between gap-2">
+          <h2 className="min-w-0 truncate text-2xl font-bold tracking-tight text-strong">{connected ? sync.roomName || "Комната" : "Слушать вместе"}</h2>
+          <Button size="icon-sm" variant="ghost" aria-label="Свернуть комнату" onClick={() => setShell({ together: false, invite: false })}><X /></Button>
+        </div>
+        {connected ? <Connected sync={sync} /> : <JoinForm compact />}
+      </aside>
+    </FixedHost>
+  );
+}

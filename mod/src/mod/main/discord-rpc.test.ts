@@ -84,7 +84,7 @@ test("corrects timestamps on a seek and republishes live setting changes with no
     statusDisplayType: 0,
     buttons: [
       { url: "https://music.yandex.ru/track/123" },
-      { url: "https://github.com/ComboGame/YaMod-Sync" },
+      { url: "https://github.com/ComboGame/YandexMusicX-Desktop" },
     ].map((button) => expect.objectContaining(button)),
   });
   state.data = { ...state.data!, observedAtMs: 100_500, positionMs: 60_000 };
@@ -95,7 +95,7 @@ test("corrects timestamps on a seek and republishes live setting changes with no
   await run(500);
   expect(client.sent[2]).toMatchObject({
     statusDisplayType: 2,
-    buttons: [expect.objectContaining({ url: "https://github.com/ComboGame/YaMod-Sync" })],
+    buttons: [expect.objectContaining({ url: "https://github.com/ComboGame/YandexMusicX-Desktop" })],
   });
   state.showModButton = false;
   state.statusDisplay = "artist";
@@ -122,7 +122,7 @@ test("serializes a public cover and each enabled button into SET_ACTIVITY", asyn
     assets: { large_image: "https://avatars.mds.yandex.net/get-music-content/123/cover/300x300" },
     buttons: [
       { label: "Открыть трек", url: "https://music.yandex.ru/track/123" },
-      { label: "Яндекс Музыка Sync", url: "https://github.com/ComboGame/YaMod-Sync" },
+      { label: "Яндекс Музыка X", url: "https://github.com/ComboGame/YandexMusicX-Desktop" },
     ],
   } } });
 

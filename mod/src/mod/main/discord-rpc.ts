@@ -66,7 +66,7 @@ function makeActivity(state: DiscordPlayerState | undefined): { activity: Activi
 
   const buttons: NonNullable<SetActivity["buttons"]> = [];
   if (state.showTrackButton) buttons.push({ label: "Открыть трек", url: `https://music.yandex.ru/track/${id}` });
-  if (state.showModButton) buttons.push({ label: "Яндекс Музыка Sync", url: "https://github.com/ComboGame/YaMod-Sync" });
+  if (state.showModButton) buttons.push({ label: "Яндекс Музыка X", url: "https://github.com/ComboGame/YandexMusicX-Desktop" });
   const fields: SetActivity = {
     type: 2,
     details: Array.from(title).slice(0, 128).join(""),

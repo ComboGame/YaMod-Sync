@@ -5,9 +5,13 @@ export type SettingsScreen = "room" | "queue" | "people" | "appearance" | "featu
 export type ShellState = {
   /** Открытый экран настроек мода, null — настройки закрыты. */
   settings: SettingsScreen | null;
+  together: boolean;
+  nativeWave: boolean;
+  tab: "queue" | "people" | "wave";
+  invite: boolean;
 };
 
-let state: ShellState = { settings: null };
+let state: ShellState = { settings: null, together: false, nativeWave: false, tab: "queue", invite: false };
 const listeners = new Set<(state: ShellState) => void>();
 
 export function getShell() {
@@ -37,5 +41,5 @@ export function useShell(): ShellState {
 
 /** Версии для подвала настроек: клиента (из user agent приложения) и мода. */
 export function clientVersion(): string | null {
-  return /Sync\/([\d.]+)/.exec(navigator.userAgent)?.[1] ?? null;
+  return /(?:Sync|YandexMusicX|X)\/([\d.]+)/.exec(navigator.userAgent)?.[1] ?? null;
 }

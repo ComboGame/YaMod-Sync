@@ -1,12 +1,13 @@
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import { AudioLines } from "lucide-react";
 
 import { cn } from "@ui/lib/utils";
-import { command, type RoomSnapshot } from "~/mod/features/yandex-sync";
+import { command, waveOwner, type RoomSnapshot } from "~/mod/features/yandex-sync";
 import { coverUrl, formatTime } from "./now-playing";
 
 /** Очередь комнаты: что играет, что дальше. Клик ставит трек всей комнате. */
-export function QueueList({ room }: { room: RoomSnapshot }) {
+export const QueueList = memo(function QueueList({ room }: { room: RoomSnapshot }) {
+  const owner = waveOwner(room);
   const current = useRef<HTMLLIElement>(null);
 
   // Играющий трек — в поле зрения, когда очередь открыли или она сдвинулась.
@@ -22,10 +23,12 @@ export function QueueList({ room }: { room: RoomSnapshot }) {
         return (
           <li key={`${track.track_id}-${index}`} ref={playing ? current : undefined}>
             <button
+              disabled={!!owner}
+              title={owner ? "Очередью управляет " + owner : "Включить для всех"}
               onClick={() => command({ c: "index", index })}
               aria-current={playing}
               className={cn(
-                "group flex w-full cursor-pointer items-center gap-3 rounded-md px-2.5 py-2 text-left outline-none transition-colors",
+                "group flex w-full disabled:cursor-default cursor-pointer items-center gap-3 rounded-md px-2.5 py-2 text-left outline-none transition-colors",
                 "hover:bg-surface-4 focus-visible:bg-surface-4 focus-visible:ring-[3px] focus-visible:ring-brand-soft",
                 playing && "bg-surface-4",
                 played && "opacity-55",
@@ -50,4 +53,5 @@ export function QueueList({ room }: { room: RoomSnapshot }) {
       })}
     </ol>
   );
-}
+}, (a, b) => a.room.queue === b.room.queue && a.room.index === b.room.index &&
+    a.room.queue_revision === b.room.queue_revision && waveOwner(a.room) === waveOwner(b.room));

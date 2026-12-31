@@ -19,28 +19,28 @@
 
 html.ymsync-theme {
   /* Поверхности Modrinth OLED: чем выше слой, тем светлее. */
-  --ms-surface-1: #000000;
+  --ms-surface-1: #050707;
   --ms-surface-1-5: #050506;
-  --ms-surface-2: #09090a;
-  --ms-surface-2-5: #0c0d11;
-  --ms-surface-3: #101013;
-  --ms-surface-4: #1b1b20;
-  --ms-surface-5: #25262b;
+  --ms-surface-2: #0b0e0d;
+  --ms-surface-2-5: #0b0e0d;
+  --ms-surface-3: #101312;
+  --ms-surface-4: #1c2220;
+  --ms-surface-5: #29312f;
   --ms-surface-6: #303138;
-  --ms-border: #1b1b20;
-  --ms-border-strong: #25262b;
+  --ms-border: #1c2220;
+  --ms-border-strong: #29312f;
 
   --ms-text-strong: #ffffff;
-  --ms-text: #b0bac5;
-  --ms-text-muted: #96a2b0;
+  --ms-text: #bdc9c4;
+  --ms-text-muted: #9daaa6;
   --ms-text-faint: #6b7480;
 
-  --ms-brand: #1bd96a;
-  --ms-brand-hover: #42e686;
+  --ms-brand: #4ff294;
+  --ms-brand-hover: #8ffcb9;
   --ms-brand-pressed: #17b85a;
   --ms-on-brand: #000000;
-  --ms-brand-highlight: rgba(27, 217, 106, 0.16);
-  --ms-brand-ring: rgba(27, 217, 106, 0.45);
+  --ms-brand-highlight: rgba(79, 242, 148, 0.16);
+  --ms-brand-ring: rgba(79, 242, 148, 0.45);
   --ms-red: #ed4661;
   --ms-orange: #e08325;
 
@@ -55,7 +55,7 @@ html.ymsync-theme {
   --ms-ease: cubic-bezier(0.25, 1, 0.5, 1);
 
   /* Каркас окна. */
-  --ms-topbar: 3rem;
+  --ms-topbar: clamp(3rem, 8vh, 4.5rem);
   --ms-rail: 4rem;
 
   color-scheme: dark;
@@ -76,9 +76,9 @@ html.ymsync-theme .ym-light-theme {
   --ym-background-color-primary-enabled-player: var(--ms-surface-2-5);
   --ym-background-color-primary-enabled-tooltip: var(--ms-surface-5);
   --ym-background-color-primary-enabled-menu: rgba(16, 16, 19, 0.97);
-  --ym-background-color-primary-enabled-shimmer: linear-gradient(90deg, #101013 40%, #1b1b20 50%, #101013 60%);
+  --ym-background-color-primary-enabled-shimmer: linear-gradient(90deg, #101312 40%, #1c2220 50%, #101312 60%);
   --ym-background-color-secondary-enabled-blur: var(--ms-surface-5);
-  --ym-background-color-secondary-enabled-shimmer: linear-gradient(90deg, #101013 40%, #1b1b20 50%, #101013 60%);
+  --ym-background-color-secondary-enabled-shimmer: linear-gradient(90deg, #101312 40%, #1c2220 50%, #101312 60%);
 
   --ym-logo-color-primary-enabled: var(--ms-text-strong);
   --ym-logo-color-primary-variant: var(--ms-brand);
@@ -193,6 +193,7 @@ html.ymsync-theme [class*="TitleBar_icon__"] {
  * под ним. Сверху место под верхнюю панель.
  */
 html.ymsync-theme [class*="CommonLayout_root__"][class*="DefaultLayout_root"] {
+  height: 100dvh;
   --ym-layout-border: 0;
   --ym-layout-border-radius: 0;
   --ym-layout-background-color: var(--ms-surface-1);
@@ -212,7 +213,7 @@ html.ymsync-theme [class*="CommonLayout_content__"] {
   min-height: 0;
   border-top: 1px solid var(--ms-border);
   border-left: 1px solid var(--ms-border);
-  border-top-left-radius: var(--ms-radius-xl);
+  border-top-left-radius: 0;
   background: var(--ms-surface-1);
   overflow: hidden;
 }
@@ -353,9 +354,9 @@ html.ymsync-theme section[data-test-id="PLAYERBAR_DESKTOP"] {
   --ym-radius-size-l: calc(var(--ms-radius-lg) - 1px);
   width: auto !important;
   min-width: 0;
-  margin: 0.5rem 0.75rem 0.75rem 0.75rem;
-  border-radius: var(--ms-radius-lg);
-  border: 1px solid var(--ms-border);
+  margin: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--ms-border);
   background: var(--ms-surface-2-5);
 }
 html.ymsync-theme [class*="PlayerBarDesktopWithBackgroundProgressBar_playerBar__"] {
@@ -550,3 +551,28 @@ html.ymsync-theme div:has(> input[type="search"][data-test-id]) > div > button:f
     transition-duration: 0.01ms !important;
   }
 }
+
+/* «Вместе» остаётся открытой при переходах по каталогу. */
+html.ymsync-theme { --ymx-panel: clamp(346px, 31vw, 450px); }
+@media (min-width: 960px) {
+  html.ymsync-theme.ymx-docked section[data-test-id="PLAYERBAR_DESKTOP"],
+  html.ymsync-theme.ymx-docked [class*="CommonLayout_content__"] {
+    margin-inline-end: var(--ymx-panel);
+    min-width: 0;
+  }
+}
+html.ymsync-theme [class*="VibePage_root__"]:has(> #ymx-wave) {
+  position: relative;
+  padding: 0;
+}
+html.ymsync-theme [class*="VibePage_root__"]:has(> #ymx-wave[data-cover]) > :not(#ymx-wave) {
+  visibility: hidden;
+  pointer-events: none;
+}
+html.ymsync-theme #ymx-wave {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+html.ymsync-theme #ymx-wave[data-cover] { pointer-events: auto; }

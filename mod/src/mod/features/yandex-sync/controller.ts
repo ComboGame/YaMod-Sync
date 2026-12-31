@@ -227,7 +227,7 @@ export async function connect(config: SyncConfig) {
     error: null,
     activity: null,
     roomName: config.room,
-    server: config.host ? "этот компьютер" : config.relay.replace(/^wss?:\/\//, ""),
+    server: config.host ? "этот компьютер" : config.relay,
   });
   const result = await sync.start({ ...config, yandex_token: yandexToken() });
   if (!result?.ok) {
@@ -802,7 +802,7 @@ void sync?.state?.().then(async ({ status, room }) => {
     session: status.state as SessionState,
     error: status.error ?? null,
     roomName: room?.room ?? null,
-    server: room ? (room.host ? "этот компьютер" : room.relay.replace(/^wss?:\/\//, "")) : null,
+    server: room ? (room.host ? "этот компьютер" : room.relay) : null,
   });
   startReporting();
   void sync.resume?.();

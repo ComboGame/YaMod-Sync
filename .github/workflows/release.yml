@@ -1,6 +1,6 @@
-# Builds the YandexMusicSync installer and publishes it as a GitHub release.
+# Builds the YandexMusicX installer and publishes it as a GitHub release.
 #
-# A push to main with new Windows build inputs uses the next patch version
+# A push to main with new Windows build inputs uses mod/VERSION or the next patch version
 # after the highest stable mod-v* tag. A pushed mod-vX.Y.Z tag uses that exact
 # version. The runner sets mod/VERSION before packaging in either case.
 # «Run workflow» on the Actions page builds the installer without a release, as
@@ -66,7 +66,7 @@ jobs:
           touch "$PUBLISHED_WINDOWS_TAGS"
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
             gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
-              --jq '.[] | select(.draft == false and .prerelease == false) | select(([.assets[].name] | any(. == "SHA256SUMS.txt")) and ([.assets[].name] | any(startswith("YandexMusicSync-Setup-") and endswith(".exe")))) | .tag_name' \
+              --jq '.[] | select(.draft == false and .prerelease == false) | select(([.assets[].name] | any(. == "SHA256SUMS.txt")) and ([.assets[].name] | any((startswith("YandexMusicX-Setup-") or startswith("YandexMusicSync-Setup-")) and endswith(".exe")))) | .tag_name' \
               > "$PUBLISHED_WINDOWS_TAGS"
           fi
           node .github/scripts/windows-release.mjs
@@ -103,11 +103,13 @@ jobs:
         name: Locate the installer
         if: steps.plan.outputs.build == 'true'
         run: |
-          installer=$(ls mod/.versions/*/mod/dist/YandexMusicSync-Setup-*.exe | head -1)
+          installer=$(ls mod/.versions/*/mod/dist/YandexMusicX-Setup-*.exe | head -1)
           [ -f "$installer" ] || { echo "::error::no installer"; exit 1; }
-          app_version=$(basename "$installer" | sed -E 's/YandexMusicSync-Setup-(.*)\.exe/\1/')
+          app_version=$(basename "$installer" | sed -E 's/YandexMusicX-Setup-(.*)\.exe/\1/')
           mkdir -p dist
           cp "$installer" dist/
+          # Keep clients from the 1.2.x series on the update path.
+          cp "$installer" "dist/YandexMusicSync-Setup-$app_version.exe"
           (cd dist && sha256sum *.exe > SHA256SUMS.txt)
           echo "app_version=$app_version" >> "$GITHUB_OUTPUT"
           echo "Яндекс Музыка $app_version"; cat dist/SHA256SUMS.txt
@@ -115,7 +117,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: steps.plan.outputs.build == 'true'
         with:
-          name: yandex-music-sync-${{ steps.plan.outputs.version }}
+          name: yandex-music-x-desktop-${{ steps.plan.outputs.version }}
           path: dist/*
           if-no-files-found: error
 
@@ -140,7 +142,7 @@ jobs:
             exit 1
           fi
           if state=$(gh release view "$TAG" --json isDraft,assets \
-            --jq 'if .isDraft then "draft" elif ([.assets[].name] | any(. == "SHA256SUMS.txt")) and ([.assets[].name] | any(startswith("YandexMusicSync-Setup-") and endswith(".exe"))) then "published" else "incomplete" end'); then
+            --jq 'if .isDraft then "draft" elif ([.assets[].name] | any(. == "SHA256SUMS.txt")) and ([.assets[].name] | any((startswith("YandexMusicX-Setup-") or startswith("YandexMusicSync-Setup-")) and endswith(".exe"))) then "published" else "incomplete" end'); then
             if [ "$state" != "published" ]; then
               echo "::error::У релиза $TAG есть черновик или не хватает файлов. Проверьте релиз на GitHub перед повторным запуском."
               exit 1
@@ -155,5 +157,5 @@ jobs:
             -e "/^<!-- WINDOWS_CHANGES -->/r $RELEASE_CHANGES" \
             -e '/^<!-- WINDOWS_CHANGES -->/d' release-notes/mod.md > notes.md
           gh release create "$TAG" dist/* --verify-tag \
-            --title "Яндекс Музыка Sync $MOD_VERSION (Яндекс Музыка $APP_VERSION)" \
+            --title "YandexMusicX-Desktop $MOD_VERSION (Яндекс Музыка $APP_VERSION)" \
             --notes-file notes.md
