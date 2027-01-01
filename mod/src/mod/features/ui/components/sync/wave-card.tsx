@@ -64,6 +64,9 @@ export function WaveCard({ room }: { room: RoomSnapshot }) {
     );
   }
 
+  const me = room.listeners.find((l) => l.you)?.social;
+  const pickers = room.listeners.filter((l) => l.social?.mix);
+  const mixing = pickers.length >= 2 && pickers.some((l) => l.feeds);
   const title = wave.name ?? "Моя волна";
   const whose = room.feeding ? "Подбирается для вас" : wave.by ? `Подбирается для ${wave.by}` : "Подбирается для участника";
   // Пресет («R'n'B», «Асия»): тот, кто ведёт волну, может вернуться к обычной.
@@ -81,6 +84,22 @@ export function WaveCard({ room }: { room: RoomSnapshot }) {
           <div className="text-brand mt-1 text-xs font-medium">{whose}</div>
         </div>
       </div>
+
+      {me && !room.station_unfed && (
+        <div className="mt-3 border-t border-surface-5 pt-3">
+          <div className="text-sm font-bold">Волна по очереди · {pickers.length}</div>
+          <p className="mt-1 text-xs leading-snug text-muted-foreground">
+            {mixing
+              ? "После уже добавленных треков каждый подбирает по одному."
+              : "Нужны ведущий и хотя бы ещё один участник с Плюсом. Треки подбираются с ваших аккаунтов."}
+          </p>
+          {pickers.length > 0 && <p className="mt-1 break-words text-xs">{pickers.map((l) => l.you ? "Вы" : l.name || "Слушатель").join(" · ")}</p>}
+          {canStart && <Button variant="secondary" className="mt-2 w-full" aria-pressed={me.mix}
+            onClick={() => command({ c: "join_mix", join: !me.mix })}>
+            {me.mix ? "Выйти из чередования" : "Участвовать в подборе"}
+          </Button>}
+        </div>
+      )}
 
       {room.station_unfed ? (
         <>

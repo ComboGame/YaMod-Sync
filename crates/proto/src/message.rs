@@ -51,6 +51,23 @@ impl RepeatMode {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reaction {
+    Heart,
+    Fire,
+    Dance,
+    Laugh,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Social {
+    pub round: u64,
+    pub reaction: Option<Reaction>,
+    pub vote: bool,
+    pub mix: bool,
+}
+
 /// One listener, as the room's list of them shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RosterEntry {
@@ -69,6 +86,8 @@ pub struct RosterEntry {
     /// This listener feeds the room's wave.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub feeds: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub social: Option<Social>,
 }
 
 /// A room as the relay lists it to somebody who knows the password.
@@ -156,6 +175,9 @@ pub struct PeerShare {
 /// tracks on every pause would be pure waste.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlaybackState {
+    /// Changes even when the same queue entry starts again.
+    #[serde(default)]
+    pub round: u64,
     /// Assigned by the relay, one higher on every accepted mutation. Lets a peer
     /// drop snapshots that arrive out of order.
     pub seq: u64,
@@ -221,6 +243,10 @@ pub enum Command {
     /// Turns shuffling of the upcoming tracks on or off, for the whole room.
     SetShuffle { on: bool },
     PlayIndex { index: usize },
+    React { round: u64, reaction: Option<Reaction> },
+    VoteSkip { round: u64, vote: bool },
+    JoinMix { join: bool },
+    WavePick { track: TrackRef },
     Next,
     Prev,
     Pause,
@@ -428,6 +454,7 @@ mod tests {
             playing: true,
             at_server_ms: 1_700_000_000_000,
             station: None,
+            round: 0,
             station_unfed: false,
             repeat: RepeatMode::All,
             shuffle: true,
@@ -512,6 +539,7 @@ mod tests {
                 admin: false,
                 plus: None,
                 feeds: false,
+                social: None,
             }],
         })
         .unwrap();

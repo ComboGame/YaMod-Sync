@@ -155,6 +155,9 @@ pub enum Command {
     TogglePause,
     SeekTo(u64),
     SeekBy(i64),
+    React { round: u64, reaction: Option<ymsync_proto::message::Reaction> },
+    VoteSkip { round: u64, vote: bool },
+    JoinMix { join: bool },
     Next,
     Prev,
     SetVolume(f32),
@@ -333,6 +336,7 @@ pub struct Listener {
     pub plus: Option<bool>,
     /// They feed the room's wave.
     pub feeds: bool,
+    pub social: Option<ymsync_proto::message::Social>,
 }
 
 /// Handle to a running engine. Dropping every clone of the command sender ends
@@ -1241,6 +1245,9 @@ impl Engine {
             }
 
             Command::HandWave { to } => self.ask(ymsync_proto::Command::HandStation { to }),
+            Command::React { round, reaction } => self.ask(ymsync_proto::Command::React { round, reaction }),
+            Command::VoteSkip { round, vote } => self.ask(ymsync_proto::Command::VoteSkip { round, vote }),
+            Command::JoinMix { join } => self.ask(ymsync_proto::Command::JoinMix { join }),
             Command::SetAdmin { peer } => self.ask(ymsync_proto::Command::SetAdmin { peer }),
 
             Command::PlayIndex(index) => self.ask(ymsync_proto::Command::PlayIndex { index }),
@@ -1871,6 +1878,13 @@ impl Engine {
                 // relay's station, so claiming before it would lose the claim.
                 if replace {
                     self.ask(ymsync_proto::Command::SetQueue { tracks, start: 0 });
+                } else if claim.is_none() && self.mixing() {
+                    // Prefer something outside the room's recent history, even if
+                    // two accounts receive overlapping recommendations.
+                    let pick = tracks.iter().find(|t| {
+                        !self.queue.iter().rev().take(WAVE_MEMORY).any(|p| p.track_id == t.track_id)
+                    }).or_else(|| tracks.iter().find(|t| self.queue.last().is_none_or(|p| p.track_id != t.track_id)));
+                    self.ask(ymsync_proto::Command::WavePick { track: pick.unwrap_or(&tracks[0]).clone() });
                 } else {
                     self.ask(ymsync_proto::Command::Enqueue { tracks });
                 }
@@ -2150,6 +2164,14 @@ impl Engine {
                     return;
                 }
                 self.measure_state(&state);
+                // The bridge may publish the playhead before the next roster arrives.
+                for entry in &mut self.roster {
+                    if let Some(social) = &mut entry.social && social.round != state.round {
+                        social.round = state.round;
+                        social.vote = false;
+                        social.reaction = None;
+                    }
+                }
 
                 // A room with no station means someone replaced the queue
                 // outright, which ends the wave — but only once our own claim
@@ -2491,6 +2513,11 @@ impl Engine {
         }
     }
 
+    fn mixing(&self) -> bool {
+        let mut participants = self.roster.iter().filter(|p| p.social.is_some_and(|s| s.mix));
+        participants.clone().count() >= 2 && participants.any(|p| p.feeds)
+    }
+
     /// Tops the room's queue up while this peer is feeding a station.
     ///
     /// Ahead of every playback guard on purpose: a station has to be refilled
@@ -2500,7 +2527,8 @@ impl Engine {
             return;
         }
         let index = self.remote.as_ref().map_or(0, |state| state.index);
-        if index + STATION_LEAD >= self.queue.len() {
+        let lead = if self.mixing() { 1 } else { STATION_LEAD };
+        if index + lead >= self.queue.len() {
             self.request_station_tracks(internal);
         }
     }
@@ -2773,6 +2801,7 @@ impl Engine {
                     admin: entry.admin,
                     plus: entry.plus,
                     feeds: entry.feeds,
+                    social: entry.social,
                 })
                 .collect(),
             repeat: self.remote.as_ref().map_or(RepeatMode::Off, |state| state.repeat),

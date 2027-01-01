@@ -4,6 +4,7 @@ import { Button } from "@ui/components/ui/button";
 import { JoinForm } from "@ui/components/sync/join-form";
 import { ListenerList } from "@ui/components/sync/listeners";
 import { QueueList } from "@ui/components/sync/queue";
+import { TrackActions } from "@ui/components/sync/track-actions";
 import { WaveCard } from "@ui/components/sync/wave-card";
 import { SyncDot, syncState } from "@ui/components/sync/now-playing";
 import { useSync } from "@ui/hooks/use-sync";
@@ -72,6 +73,7 @@ function Connected({ sync }: { sync: SyncState }) {
         </div>
       )}
       </>}
+      {room.track && <TrackActions room={room} />}
       <div className="flex gap-5 border-b border-surface-5">
         {(["queue", "people", "wave"] as const).map((id) => (
           <button key={id} aria-pressed={shell.tab === id} onClick={() => setShell({ tab: id })}

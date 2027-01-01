@@ -190,6 +190,7 @@ mod tests {
             playing,
             at_server_ms,
             station: None,
+            round: 0,
             station_unfed: false,
             repeat: Default::default(),
             shuffle: false,

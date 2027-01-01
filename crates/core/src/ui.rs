@@ -15,6 +15,9 @@ use crate::engine::{Command, WaveFeedbackKind};
 #[serde(tag = "c", rename_all = "snake_case")]
 pub enum UiCommand {
     Toggle,
+    React { round: u64, reaction: Option<ymsync_proto::message::Reaction> },
+    VoteSkip { round: u64, vote: bool },
+    JoinMix { join: bool },
     Next,
     Prev,
     Seek { ms: u64 },
@@ -80,6 +83,9 @@ pub fn engine_command(command: UiCommand) -> Command {
         },
         UiCommand::StopWave => Command::StopStation,
         UiCommand::HandWave { to } => Command::HandWave { to },
+        UiCommand::React { round, reaction } => Command::React { round, reaction },
+        UiCommand::VoteSkip { round, vote } => Command::VoteSkip { round, vote },
+        UiCommand::JoinMix { join } => Command::JoinMix { join },
         UiCommand::SetAdmin { peer } => Command::SetAdmin { peer },
         UiCommand::Repeat { mode } => Command::SetRepeat(mode),
         UiCommand::Shuffle { on } => Command::SetShuffle(on),

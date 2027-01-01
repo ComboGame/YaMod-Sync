@@ -1397,6 +1397,15 @@ async fn a_listener_cannot_reshape_a_wave_somebody_else_feeds() {
 /// who feeds the wave now.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_wave_handed_on_is_fed_from_the_new_listeners_account() {
+    two_wave_accounts(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mixed_wave_alternates_accounts_one_track_at_a_time() {
+    two_wave_accounts(true).await;
+}
+
+async fn two_wave_accounts(mix: bool) {
     let mut relay = ymsync_relay::bind("127.0.0.1:0", TOKEN).await.expect("relay");
     let url = format!("ws://{}", relay.local_addr());
     let yandex_a = fake_yandex::start_for(4_000, Some(true)).await;
@@ -1409,11 +1418,11 @@ async fn a_wave_handed_on_is_fed_from_the_new_listeners_account() {
         config["config"]["client_id"] = json!(id);
         app.send(config);
     };
-    let dir_a = temp_dir("hand-admin");
+    let dir_a = temp_dir(if mix { "mix-admin" } else { "hand-admin" });
     let admin = sim::App::start(start_bridge(), sim::Options { load_delay_ms: 100, ..Default::default() });
     start(&admin, "админ", "client-a", &yandex_a.base, &dir_a);
     admin.until("admin of the room", 20_000, |seen| seen.snapshot["admin"] == true).await;
-    let dir_b = temp_dir("hand-friend");
+    let dir_b = temp_dir(if mix { "mix-friend" } else { "hand-friend" });
     let friend = sim::App::start(start_bridge(), sim::Options { load_delay_ms: 100, ..Default::default() });
     start(&friend, "друг", "client-b", &yandex_b.base, &dir_b);
     friend.until("in the room", 20_000, |seen| seen.snapshot["listeners"].as_array().is_some_and(|l| l.len() == 2)).await;
@@ -1424,37 +1433,56 @@ async fn a_wave_handed_on_is_fed_from_the_new_listeners_account() {
     admin.until("the admin's wave", 10_000, |seen| seen.snapshot["feeding"] == true && seen.snapshot["room_playing"] == true).await;
     let revision = admin.snapshot()["queue_revision"].clone();
 
-    let friend_peer = friend.snapshot()["listeners"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|l| l["you"] == true)
-        .map(|l| l["peer"].clone())
-        .unwrap();
-    admin.command(json!({"c": "hand_wave", "to": friend_peer}));
-    friend.until("feeding it now", 5_000, |seen| seen.snapshot["feeding"] == true).await;
-    admin.until("told it went", 5_000, |seen| {
-        seen.snapshot["feeding"] == false
-            && seen.snapshot["notice"].as_str().is_some_and(|n| n.contains("передали другому"))
-    })
-    .await;
-    friend
-        .until("the wave signed with the friend's name", 5_000, |seen| {
-            seen.snapshot["station"].as_str().is_some_and(|s| s.contains("друг"))
-                && seen.snapshot["listeners"].as_array().is_some_and(|l| l.iter().any(|l| l["you"] == true && l["feeds"] == true))
+    if mix {
+        admin.command(json!({"c":"join_mix","join":true}));
+        friend.command(json!({"c":"join_mix","join":true}));
+        admin.until("both opted in", 5_000, |seen| {
+            seen.snapshot["listeners"].as_array().is_some_and(|l| l.len() == 2 && l.iter().all(|p| p["social"]["mix"] == true))
+        }).await;
+        // The initial batch has three tracks. Only its last one needs a refill.
+        admin.command(json!({"c":"index","index":2}));
+        friend.until("turn passed to B", 8_000, |seen| {
+            seen.snapshot["feeding"] == true && seen.snapshot["queue_revision"] != revision
+        }).await;
+        let before = friend.snapshot()["queue_revision"].clone();
+        friend.command(json!({"c":"next"}));
+        admin.until("turn returned to A", 8_000, |seen| {
+            seen.snapshot["feeding"] == true && seen.snapshot["queue_revision"] != before && seen.snapshot["index"] == 3
+        }).await;
+        assert!(yandex_b.count("/rotor/session/new") > 0);
+    } else {
+        let friend_peer = friend.snapshot()["listeners"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["you"] == true)
+            .map(|l| l["peer"].clone())
+            .unwrap();
+        admin.command(json!({"c": "hand_wave", "to": friend_peer}));
+        friend.until("feeding it now", 5_000, |seen| seen.snapshot["feeding"] == true).await;
+        admin.until("told it went", 5_000, |seen| {
+            seen.snapshot["feeding"] == false
+                && seen.snapshot["notice"].as_str().is_some_and(|n| n.contains("передали другому"))
         })
         .await;
-    assert_eq!(friend.snapshot()["queue_revision"], revision, "the room's queue was replaced");
+        friend
+            .until("the wave signed with the friend's name", 5_000, |seen| {
+                seen.snapshot["station"].as_str().is_some_and(|s| s.contains("друг"))
+                    && seen.snapshot["listeners"].as_array().is_some_and(|l| l.iter().any(|l| l["you"] == true && l["feeds"] == true))
+            })
+            .await;
+        assert_eq!(friend.snapshot()["queue_revision"], revision, "the room's queue was replaced");
 
-    // The queue runs low; the friend's account tops it up.
-    friend.until("the friend's Yandex asked", 15_000, |_| yandex_b.count("/rotor/session/new") == 1).await;
-    let sessions_a = yandex_a.count("/rotor/session/new");
-    friend
-        .until("the friend's batch in the queue", 5_000, |seen| {
-            seen.snapshot["queue_revision"] != revision
-        })
-        .await;
-    assert_eq!(yandex_a.count("/rotor/session/new"), sessions_a, "the admin's account still asked");
+        // The queue runs low; the friend's account tops it up.
+        friend.until("the friend's Yandex asked", 15_000, |_| yandex_b.count("/rotor/session/new") == 1).await;
+        let sessions_a = yandex_a.count("/rotor/session/new");
+        friend
+            .until("the friend's batch in the queue", 5_000, |seen| {
+                seen.snapshot["queue_revision"] != revision
+            })
+            .await;
+        assert_eq!(yandex_a.count("/rotor/session/new"), sessions_a, "the admin's account still asked");
+    }
 
     admin.stop();
     friend.stop();

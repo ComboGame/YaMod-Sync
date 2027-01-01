@@ -25,7 +25,10 @@ import { toast } from "sonner";
 
 export type SessionState = "stopped" | "connecting" | "connected" | "reconnecting";
 
+export type Reaction = "heart" | "fire" | "dance" | "laugh";
+
 export type Listener = {
+  social?: { round: number; vote: boolean; reaction: Reaction | null; mix: boolean } | null;
   /** id участника у релея: его называют команды админа. */
   peer: number;
   name: string;
@@ -119,6 +122,9 @@ export type RoomCommand =
   | { c: "wave"; seeds?: string[]; fresh?: boolean }
   | { c: "wave_feedback"; kind: FeedbackKind; track_id: string }
   | { c: "stop_wave" }
+  | { c: "react"; round: number; reaction: Reaction | null }
+  | { c: "vote_skip"; round: number; vote: boolean }
+  | { c: "join_mix"; join: boolean }
   | { c: "hand_wave"; to: number }
   | { c: "set_admin"; peer: number }
   | { c: "repeat"; mode: "off" | "all" | "one" }

@@ -543,6 +543,7 @@ impl Changed {
 /// What the room knows about a listener beyond their connection.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Member {
+    social: ymsync_proto::message::Social,
     /// The installation's id; empty from clients that do not send one, which
     /// can therefore never be admin.
     client_id: String,
@@ -556,6 +557,7 @@ struct Member {
 /// only speaks when something actually changes.
 #[derive(Default)]
 struct RoomState {
+    round: u64,
     seq: u64,
     queue: Vec<TrackRef>,
     queue_revision: u64,
@@ -619,7 +621,7 @@ impl RoomState {
                 Some(_) => {}
             }
         }
-        self.members.insert(peer, Member { client_id, plus });
+        self.members.insert(peer, Member { client_id, plus, ..Default::default() });
         changed
     }
 
@@ -715,6 +717,7 @@ impl RoomState {
             playing: self.playing,
             at_server_ms: self.at_server_ms,
             station: self.station.as_ref().map(|(id, _)| id.clone()),
+            round: self.round,
             station_unfed: matches!(&self.station, Some((_, None))),
             repeat: self.repeat,
             shuffle: self.shuffle,
@@ -745,10 +748,32 @@ impl RoomState {
                 .is_some_and(|duration| self.position_ms >= duration)
     }
 
+    fn new_round(&mut self) {
+        self.round += 1;
+        for member in self.members.values_mut() {
+            member.social.vote = false;
+            member.social.reaction = None;
+        }
+    }
+
+    fn next_picker(&self, after: u64) -> Option<u64> {
+        self.members.iter()
+            .filter(|(peer, m)| **peer != after && m.social.mix)
+            .map(|(&peer, _)| peer)
+            .min_by_key(|peer| (*peer < after, *peer))
+    }
+
+    fn clear_mix(&mut self) {
+        for member in self.members.values_mut() {
+            member.social.mix = false;
+        }
+    }
+
     /// Puts the room on a track's start. With peers that report readiness the
     /// track waits for them — starting the clock straight away made a peer that
     /// was still downloading come in four seconds late, and the room with it.
     fn start_at(&mut self, index: usize, now: i64) {
+        self.new_round();
         self.index = index;
         self.position_ms = 0;
         self.at_server_ms = now;
@@ -778,6 +803,7 @@ impl RoomState {
     /// have to load the track comes in a little late and is pulled into place,
     /// the way any latecomer is.
     fn continue_at(&mut self, index: usize, starts_at: i64) {
+        self.new_round();
         self.index = index;
         self.position_ms = 0;
         self.at_server_ms = starts_at;
@@ -884,6 +910,13 @@ impl RoomState {
     /// Applies one peer's command. `Err` carries an error code for that peer;
     /// the room is left untouched in that case.
     fn apply(&mut self, command: Command, from: u64, now: i64) -> Result<Changed, &'static str> {
+        let round = self.round;
+        let mut changed = self.apply_command(command, from, now)?;
+        changed.roster |= self.round != round && !self.members.is_empty();
+        Ok(changed)
+    }
+
+    fn apply_command(&mut self, command: Command, from: u64, now: i64) -> Result<Changed, &'static str> {
         // A wave fed by a peer who is still here belongs to them: its queue and
         // its mode are what their account picks for the room. Others keep
         // pause, seek and skip, but cannot replace or reshape the queue. A
@@ -909,6 +942,65 @@ impl RoomState {
             return Err("station_owned");
         }
         let changed = match command {
+            Command::React { round, reaction } => {
+                if round != self.round || self.queue.is_empty() {
+                    return Ok(Changed::NOTHING);
+                }
+                let member = self.members.get_mut(&from).ok_or("no_such_peer")?;
+                if member.social.reaction == reaction {
+                    return Ok(Changed::NOTHING);
+                }
+                member.social.reaction = reaction;
+                Changed::ROSTER
+            }
+            Command::VoteSkip { round, vote } => {
+                if round != self.round || self.queue.is_empty() {
+                    return Ok(Changed::NOTHING);
+                }
+                let member = self.members.get_mut(&from).ok_or("no_such_peer")?;
+                if member.social.vote == vote {
+                    return Ok(Changed::NOTHING);
+                }
+                member.social.vote = vote;
+                if vote && self.members.values().filter(|m| m.social.vote).count() > self.members.len() / 2 {
+                    let result = self.apply(Command::Next, from, now);
+                    if result.is_err() {
+                        self.members.get_mut(&from).unwrap().social.vote = false;
+                    }
+                    return result;
+                }
+                Changed::ROSTER
+            }
+            Command::JoinMix { join } => {
+                let feeder = self.feeder().ok_or("no_station")?;
+                let member = self.members.get_mut(&from).ok_or("no_such_peer")?;
+                if join && member.plus == Some(false) {
+                    return Err("no_plus");
+                }
+                if member.social.mix == join {
+                    return Ok(Changed::NOTHING);
+                }
+                member.social.mix = join;
+                if !join && from == feeder && let Some(next) = self.next_picker(from) {
+                    self.station.as_mut().unwrap().1 = Some(next);
+                    return Ok(self.bump(Changed::STATION));
+                }
+                Changed::ROSTER
+            }
+            Command::WavePick { track } => {
+                if self.feeder() != Some(from) || !self.members.get(&from).is_some_and(|m| m.social.mix) {
+                    return Err("station_owned");
+                }
+                if self.index + 1 < self.queue.len() {
+                    return Ok(Changed::NOTHING);
+                }
+                let mut changed = self.apply(Command::Enqueue { tracks: vec![track] }, from, now)?;
+                if let Some(next) = self.next_picker(from) {
+                    self.station.as_mut().unwrap().1 = Some(next);
+                    changed.roster = true;
+                }
+                return Ok(changed);
+            }
             Command::SetQueue { tracks, start } => {
                 if tracks.is_empty() {
                     return Err("empty_queue");
@@ -919,6 +1011,7 @@ impl RoomState {
                 // An explicit queue ends whatever station was feeding this room:
                 // the peer asking for these tracks means these tracks.
                 self.station = None;
+                self.clear_mix();
                 self.queue = tracks;
                 self.queue_revision += 1;
                 self.start_at(start.min(self.queue.len() - 1), now);
@@ -1096,6 +1189,7 @@ impl RoomState {
                         return Ok(Changed::NOTHING);
                     }
                     self.station = None;
+                    self.clear_mix();
                     Changed::STATION
                 }
             },
@@ -1234,6 +1328,9 @@ impl Room {
                 admin: self.state.is_admin(*id),
                 plus: self.state.members.get(id).and_then(|member| member.plus),
                 feeds: self.state.feeder() == Some(*id),
+                social: self.state.members.get(id).map(|m| ymsync_proto::message::Social {
+                    round: self.state.round, ..m.social
+                }),
             })
             .collect();
         // Ids are handed out in arrival order, so this is also «who came first».
@@ -1301,7 +1398,7 @@ async fn advance_ended_tracks(rooms: Rooms, mut shutdown: watch::Receiver<bool>)
             }
             if room.state.advance_if_ended(now) {
                 debug!(room = %name, index = room.state.index, playing = room.state.playing, "track ended");
-                room.publish(Changed::STATE);
+                room.publish(Changed::STATION);
             }
             if room.state.expire_barrier(now) {
                 debug!(room = %name, "not everyone was ready in time; starting anyway");
@@ -1520,6 +1617,17 @@ async fn session(
             .is_some_and(|peer| peer.share.is_some());
         // Nobody waits for a peer that is gone.
         let released = room.state.peer_left(id, unix_ms());
+        if room.state.feeder() == Some(id)
+            && room.state.members.get(&id).is_some_and(|m| m.social.mix)
+            && let Some(next) = room.state.next_picker(id)
+            && let Some((station, owner)) = &mut room.state.station
+        {
+            *owner = Some(next);
+            let claim = station.clone();
+            room.state.seq += 1;
+            room.tell(next, &ServerMsg::TakeStation { id: claim });
+            room.publish(Changed::STATE);
+        }
         room.state.member_left(id, unix_ms());
 
         // The wave outlives its feeder. Dropping the claim outright used to mean
@@ -1613,7 +1721,7 @@ async fn pump(
                 let feeder_before = room.state.feeder();
                 // A feeder handing its own wave on has to hear it went too; one
                 // switching its own wave off already knows.
-                let handing = matches!(command, Command::HandStation { .. });
+                let handing = matches!(command, Command::HandStation { .. } | Command::WavePick { .. } | Command::JoinMix { .. });
                 match room.state.apply(command, id, unix_ms()) {
                     Ok(changed) => {
                         room.publish(changed);
@@ -2593,6 +2701,45 @@ mod tests {
             .apply(Command::SetStation { id: Some("wave".into()) }, 2, now)
             .unwrap();
         state
+    }
+
+    #[test]
+    fn votes_and_reactions_belong_to_one_play_only() {
+        let mut room = room_with_a_wave(0);
+        let round = room.round;
+        let vote = Command::VoteSkip { round, vote: true };
+        room.apply(Command::React { round, reaction: Some(ymsync_proto::message::Reaction::Fire) }, 1, 0).unwrap();
+        room.apply(vote.clone(), 1, 0).unwrap();
+        room.apply(vote.clone(), 1, 0).unwrap();
+        room.apply(Command::VoteSkip { round, vote: false }, 1, 0).unwrap();
+        room.apply(vote.clone(), 2, 0).unwrap();
+        assert_eq!(room.index, 0);
+        room.apply(vote.clone(), 3, 0).unwrap();
+        assert_eq!(room.index, 1);
+        assert_eq!(room.apply(vote, 1, 0), Ok(Changed::NOTHING));
+        assert!(room.members.values().all(|m| !m.social.vote && m.social.reaction.is_none()));
+    }
+
+    #[test]
+    fn mix_only_rotates_between_volunteers() {
+        let mut room = room_with_a_wave(0);
+        room.member_joined(4, "free".into(), Some(false));
+        let join = Command::JoinMix { join: true };
+        assert_eq!(room.apply(join.clone(), 4, 0), Err("no_plus"));
+        for id in [2,3] {
+            room.apply(join.clone(), id, 0).unwrap();
+        }
+        room.apply(Command::Next, 1, 0).unwrap();
+        let pick = Command::WavePick { track: track("3", 1000) };
+        assert_eq!(room.apply(pick.clone(), 1, 0), Err("station_owned"));
+        room.apply(pick.clone(), 2, 0).unwrap();
+        assert_eq!(room.feeder(), Some(3));
+        room.apply(Command::Next, 1, 0).unwrap();
+        room.apply(pick, 3, 0).unwrap();
+        assert_eq!(room.feeder(), Some(2));
+        room.apply(Command::JoinMix { join: false }, 2, 0).unwrap();
+        assert_eq!(room.feeder(), Some(3));
+        assert_eq!(room.next_picker(3), None);
     }
 
     #[test]
