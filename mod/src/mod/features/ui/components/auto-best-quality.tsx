@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { usePlayerSlot } from "@ui/hooks/use-player-slot";
 import { ShadowPortal } from "@ui/lib/shadow";
 import { formats, type Format } from "../../auto-best-quality/model";
 import { currentStreamFormat } from "../../yandex-sync/sonata";
@@ -41,32 +42,6 @@ function StreamBadge() {
       {stream}
     </span>
   ) : null;
-}
-
-// Клиент пересоздаёт меню при открытии и панель волны при навигации.
-function usePlayerSlot(selector: string, id: string, after = false) {
-  const [host, setHost] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    const slot = document.createElement("div");
-    slot.id = id;
-    const place = () => {
-      if (slot.isConnected) return;
-      const target = document.querySelector(selector);
-      if (target) {
-        if (after) target.after(slot);
-        else target.append(slot);
-      }
-      setHost(target ? slot : null);
-    };
-    place();
-    const observer = new MutationObserver(place);
-    observer.observe(document.body, { childList: true, subtree: true });
-    return () => {
-      observer.disconnect();
-      slot.remove();
-    };
-  }, [selector, id, after]);
-  return host;
 }
 
 export function PlayerQuality() {

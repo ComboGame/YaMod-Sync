@@ -6,6 +6,14 @@ import { Card } from "@ui/components/ui/setting-row";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui/components/ui/select";
 import { canStartWave, command, locked, isPlainWave, parseStation, type RoomSnapshot } from "~/mod/features/yandex-sync";
 
+export function waveLabel(room: RoomSnapshot) {
+  if (!room.station) return "Волна для всех";
+  if (room.station_unfed) return "Ведущий вышел";
+  if (room.feeding) return "Вы ведёте волну";
+  const leader = room.listeners.find((l) => l.feeds)?.name || parseStation(room.station)?.by;
+  return leader ? `Ведёт ${leader}` : "Волна комнаты";
+}
+
 /** Кому можно передать волну: всем в комнате, кроме того, кто её уже ведёт, и тех, у кого нет Плюса. */
 function HandOver({ room }: { room: RoomSnapshot }) {
   const [key, setKey] = useState(0);
@@ -68,7 +76,6 @@ export function WaveCard({ room }: { room: RoomSnapshot }) {
   const pickers = room.listeners.filter((l) => l.social?.mix);
   const mixing = pickers.length >= 2 && pickers.some((l) => l.feeds);
   const title = wave.name ?? "Моя волна";
-  const whose = room.feeding ? "Подбирается для вас" : wave.by ? `Подбирается для ${wave.by}` : "Подбирается для участника";
   // Пресет («R'n'B», «Асия»): тот, кто ведёт волну, может вернуться к обычной.
   const preset = !isPlainWave(wave);
 
@@ -80,8 +87,9 @@ export function WaveCard({ room }: { room: RoomSnapshot }) {
         </span>
         <div className="min-w-0">
           <div className="text-strong truncate text-[15px] font-bold">{title}</div>
-          <div className="text-muted-foreground truncate text-[13px]">{wave.description ?? "Моя волна"}</div>
-          <div className="text-brand mt-1 text-xs font-medium">{whose}</div>
+          {wave.description && wave.description !== title &&
+            <div className="text-muted-foreground truncate text-[13px]">{wave.description}</div>}
+          <div className="text-brand mt-1 truncate text-xs font-medium">{waveLabel(room)}</div>
         </div>
       </div>
 
@@ -129,16 +137,16 @@ export function WaveCard({ room }: { room: RoomSnapshot }) {
       ) : room.admin ? (
         <>
           <p className="text-muted-foreground mt-3 text-[13px] leading-snug">
-            Волну ведёт {wave.by ?? "участник"}. Вы админ комнаты: можете выключить её или передать другому.
+            Как админ вы можете выключить волну или передать её другому участнику.
           </p>
           <Button variant="secondary" className="mt-2 w-full" onClick={() => command({ c: "stop_wave" })}>
-            Выключить волну у {wave.by ?? "участника"}
+            Выключить волну
           </Button>
           <HandOver room={room} />
         </>
       ) : (
         <p className="text-muted-foreground mt-3 text-[13px] leading-snug">
-          Режим и очередь волны меняет {wave.by ?? "тот, кто её включил"}. Пауза, перемотка и пропуск — общие.
+          Режим и очередь меняют ведущий волны и админ. Пауза, перемотка и пропуск общие.
         </p>
       )}
     </Card>

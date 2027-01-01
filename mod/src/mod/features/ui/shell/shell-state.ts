@@ -6,12 +6,11 @@ export type ShellState = {
   /** Открытый экран настроек мода, null — настройки закрыты. */
   settings: SettingsScreen | null;
   together: boolean;
-  nativeWave: boolean;
   tab: "queue" | "people" | "wave" | "chat" | "history";
   invite: boolean;
 };
 
-let state: ShellState = { settings: null, together: false, nativeWave: false, tab: "queue", invite: false };
+let state: ShellState = { settings: null, together: false, tab: "queue", invite: false };
 const listeners = new Set<(state: ShellState) => void>();
 
 export function getShell() {

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, Check, ChevronDown, Heart, Lock, Play, Plus, Send, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, Heart, Lock, Play, Plus, Send, Users, X } from "lucide-react";
 import { Button } from "@ui/components/ui/button";
 import { roomAction, suggestLink, type RoomSnapshot } from "~/mod/features/yandex-sync";
 
@@ -124,12 +124,15 @@ export function Access({ room }: Props) {
   const on = room.feed!.locked;
   return <div className="mb-2 rounded-xl bg-surface-4 p-3">
     <div className="flex items-center justify-between gap-2">
-      <span className="flex items-center gap-2 text-sm font-semibold text-strong"><Lock className="size-4"/> Только ведущий</span>
-      <button role="switch" aria-label="Только ведущий" aria-checked={on} disabled={!room.admin}
+      <span className="flex items-center gap-2 text-sm font-semibold text-strong">
+        {on ? <Lock className="size-4"/> : <Users className="size-4"/>}
+        {room.admin || on ? "Только ведущий" : "Общее управление"}
+      </span>
+      {room.admin && <button role="switch" aria-label="Только ведущий" aria-checked={on}
         onClick={() => roomAction({ kind: "lock", on: !on })}
-        className="group h-6 w-10 cursor-pointer rounded-full bg-surface-5 p-1 aria-checked:bg-brand disabled:cursor-default">
+        className="group h-6 w-10 cursor-pointer rounded-full bg-surface-5 p-1 aria-checked:bg-brand">
         <span className="block size-4 rounded-full bg-strong transition-transform group-aria-checked:translate-x-4 group-aria-checked:bg-surface-2" />
-      </button>
+      </button>}
     </div>
     <p className="mt-1 text-xs text-muted-foreground">{on ? "Плеером управляет админ. Все могут предлагать треки и голосовать за них." : "Все могут ставить на паузу, перематывать и пропускать треки."}</p>
   </div>;

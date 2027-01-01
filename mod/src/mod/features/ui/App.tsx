@@ -13,10 +13,10 @@ import { useApplyAppearance } from "@ui/shell/appearance";
 import { SettingsModal } from "@ui/shell/settings";
 import { openSettings, setShell, useShell } from "@ui/shell/shell-state";
 import { Together } from "@ui/shell/together";
-import { WaveHome } from "@ui/shell/wave-home";
+import { WaveReactions } from "@ui/components/sync/track-actions";
 import { TopBar } from "@ui/shell/top-bar";
 import { markRoom } from "@ui/client-tweaks";
-import { waveOwner } from "~/mod/features/yandex-sync";
+import { canStartWave, waveOwner } from "~/mod/features/yandex-sync";
 
 const TARGET_SELECTOR = 'div[class*="NavbarDesktopUserWidget_userProfileContainer"]';
 const CONTAINER_ID = "mod-sheet-container";
@@ -70,8 +70,8 @@ function useRoomMarks() {
   }, [sync.pending]);
   const room = sync.room;
   const inRoom = !!room && (sync.session === "connected" || sync.session === "reconnecting");
-  const guestOf = inRoom ? waveOwner(room) : null;
-  useEffect(() => markRoom({ inRoom, guestOf }), [inRoom, guestOf]);
+  const hideModes = inRoom && (!canStartWave(room) || waveOwner(room) !== null);
+  useEffect(() => markRoom({ inRoom, hideModes }), [inRoom, hideModes]);
 }
 
 /** О новой версии — один тост на версию. */
@@ -119,7 +119,7 @@ export default function App() {
       <FixedHost id="ymsync-topbar" style={{ top: "0", left: "0", right: "8.25rem", height: "var(--ms-topbar)", zIndex: "703" }}>
         <TopBar />
       </FixedHost>
-      <WaveHome />
+      <WaveReactions />
       {shell.together && <Together />}
       {shell.settings && <SettingsModal screen={shell.settings} devtools={devtools} />}
       <Toaster position="bottom-right" />

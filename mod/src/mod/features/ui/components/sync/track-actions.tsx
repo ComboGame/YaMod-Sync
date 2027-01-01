@@ -1,5 +1,8 @@
 import { useLayoutEffect, useRef } from "react";
 import { Heart, SkipForward } from "lucide-react";
+import { usePlayerSlot } from "@ui/hooks/use-player-slot";
+import { useSync } from "@ui/hooks/use-sync";
+import { ShadowPortal } from "@ui/lib/shadow";
 import { command, roomAction, type Reaction, type RoomSnapshot } from "~/mod/features/yandex-sync";
 
 const reactions: [Reaction, string, string][] = [
@@ -9,7 +12,13 @@ const reactions: [Reaction, string, string][] = [
   ["laugh", "😂", "Смешно"],
 ];
 
-export function ReactionBurst({ room }: { room: RoomSnapshot }) {
+export function WaveReactions() {
+  const { room, session } = useSync();
+  return session === "connected" && room?.track && <ReactionBurst room={room} />;
+}
+
+function ReactionBurst({ room }: { room: RoomSnapshot }) {
+  const cover = usePlayerSlot('[data-test-id="VIBE_PLAYERBAR"] [class*="VibePage_albumCover__"]', "ymx-reactions");
   const box = useRef<HTMLSpanElement>(null);
   const previous = useRef(new Map(room.listeners.map((l) => [l.peer, l.social?.reaction])));
   useLayoutEffect(() => {
@@ -31,7 +40,7 @@ export function ReactionBurst({ room }: { room: RoomSnapshot }) {
       animation.onfinish = () => symbol.remove();
     }
   }, [room.listeners]);
-  return <span aria-hidden ref={box} className="pointer-events-none absolute inset-0 z-10" />;
+  return cover && <ShadowPortal host={cover}><span aria-hidden ref={box} /></ShadowPortal>;
 }
 
 export function TrackActions({ room }: { room: RoomSnapshot }) {

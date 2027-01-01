@@ -118,16 +118,18 @@ export function ListenerList({ room, compact = false }: { room: RoomSnapshot; co
               if (el) refs.current.set(row.key, el);
               else refs.current.delete(row.key);
             }}
-            className={cn("flex items-center gap-3 rounded-md", compact ? "flex-wrap gap-1.5 py-2" : "px-2 py-2 hover:bg-surface-4", row.leaving && "pointer-events-none")}
+            className={cn("flex items-center gap-3 rounded-md p-2", compact ? "gap-2" : "hover:bg-surface-4", row.leaving && "pointer-events-none")}
           >
             <Avatar name={row.name} you={row.you} size={compact ? 28 : 36} />
-            <span className="text-strong min-w-14 flex-1 truncate text-sm">{row.name}</span>
-            <span className="flex shrink-0 items-center gap-1">
-              {row.you && <Badge tone="brand">вы</Badge>}
-              {row.admin && <Badge>админ</Badge>}
-              {row.feeds && !room.station_unfed && <Badge>волна</Badge>}
-              {row.plus === false && <Badge tone="muted">без Плюса</Badge>}
-              {row.you && room.hosting && <Badge>хост</Badge>}
+            <span className={cn("flex min-w-0 flex-1 gap-1", compact ? "flex-col" : "items-center")}>
+              <span className="text-strong flex-1 truncate text-sm" title={row.name}>{row.name}</span>
+              <span className="flex flex-wrap items-center gap-1 empty:hidden">
+                {row.you && <Badge tone="brand">вы</Badge>}
+                {row.admin && <Badge>админ</Badge>}
+                {row.feeds && !room.station_unfed && <Badge tone="brand">ведёт волну</Badge>}
+                {row.plus === false && <Badge tone="muted">без Плюса</Badge>}
+                {row.you && room.hosting && <Badge>хост</Badge>}
+              </span>
             </span>
             {!row.leaving && <AdminActions room={room} row={row} />}
           </li>

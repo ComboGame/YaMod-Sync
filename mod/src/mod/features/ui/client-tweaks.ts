@@ -28,12 +28,19 @@ div[data-test-id="LIKES_HISTORY_COVERS"] { display: none; }
  */
 html.ymsync-in-room [class*="VibePage_context__"] { visibility: hidden; }
 
-/* Волну ведёт другой участник: режимы слева — его. */
+/* Если режимы недоступны, отдаём место плееру, включая нижний ряд на узком экране. */
 html.ymsync-wave-guest [class*="VibePage_wheel__"] {
+  display: none;
+}
+html.ymsync-wave-guest [class*="VibePage_root__"] {
+  grid-template: "meta" minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+#ymx-reactions {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
   pointer-events: none;
-  opacity: 0.4;
-  filter: grayscale(0.5);
-  transition: opacity 0.2s;
 }
 `;
 
@@ -46,8 +53,8 @@ export function applyClientTweaks() {
 }
 
 /** Состояние комнаты и волны для правил клиента выше. */
-export function markRoom(state: { inRoom: boolean; guestOf: string | null }) {
+export function markRoom(state: { inRoom: boolean; hideModes: boolean }) {
   const html = document.documentElement;
   html.classList.toggle("ymsync-in-room", state.inRoom);
-  html.classList.toggle("ymsync-wave-guest", state.inRoom && state.guestOf !== null);
+  html.classList.toggle("ymsync-wave-guest", state.hideModes);
 }

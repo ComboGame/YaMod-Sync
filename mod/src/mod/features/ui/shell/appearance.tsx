@@ -3,12 +3,12 @@ import { Check, RotateCcw } from "lucide-react";
 import { PanelSection, SettingRow } from "@ui/components/ui/setting-row";
 import { Switch } from "@ui/components/ui/switch";
 
-export const palettes = {
-  mint: { label: "Мята", colors: ["#4ff294", "#acff9a", "#91e9ff"] },
-  sky: { label: "Небо", colors: ["#6ad5ff", "#83a1ff", "#86fada"] },
-  iris: { label: "Сирень", colors: ["#c2a3ff", "#f783e1", "#76c6ff"] },
-  rose: { label: "Пион", colors: ["#ff94bc", "#ffa489", "#ab96ff"] },
-  amber: { label: "Янтарь", colors: ["#ffbe66", "#ff735e", "#ffe29a"] },
+const palettes = {
+  mint: { label: "Мята", color: "#4ff294" },
+  sky: { label: "Небо", color: "#6ad5ff" },
+  iris: { label: "Сирень", color: "#c2a3ff" },
+  rose: { label: "Пион", color: "#ff94bc" },
+  amber: { label: "Янтарь", color: "#ffbe66" },
 } as const;
 
 type Accent = keyof typeof palettes;
@@ -21,7 +21,7 @@ function subscribe(listener: () => void) {
   subscribers.add(listener);
   return () => { subscribers.delete(listener); };
 }
-export function useAppearance() {
+function useAppearance() {
   return useSyncExternalStore(subscribe, () => current);
 }
 function apply(value: Partial<Look> | null) {
@@ -32,7 +32,7 @@ function apply(value: Partial<Look> | null) {
     wide: value?.wide === true,
   };
   const root = document.documentElement;
-  const color = palettes[current.accent].colors[0];
+  const color = palettes[current.accent].color;
   const mix = (part: number, other = "transparent") => "color-mix(in srgb, " + color + " " + part + "%, " + other + ")";
   const vars = {
     brand: color,
@@ -84,7 +84,7 @@ export function Appearance() {
       <div className="flex flex-wrap gap-3">
         {(Object.keys(palettes) as Accent[]).map((accent) => (
           <button key={accent} title={palettes[accent].label} aria-label={palettes[accent].label} aria-pressed={look.accent === accent}
-            style={{ background: palettes[accent].colors[0] }} onClick={() => change({ accent })}
+            style={{ background: palettes[accent].color }} onClick={() => change({ accent })}
             className="grid size-8 cursor-pointer place-items-center rounded-full text-black aria-pressed:ring-2 aria-pressed:ring-white aria-pressed:ring-offset-2 aria-pressed:ring-offset-black">
             {look.accent === accent && <Check className="size-4" strokeWidth={3} />}
           </button>

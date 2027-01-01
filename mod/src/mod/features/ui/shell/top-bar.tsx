@@ -25,6 +25,7 @@ import { updateReady, useUpdate } from "@ui/hooks/use-update";
 import { BrandMark } from "./brand";
 import { navigate, useRoute, type Section } from "./route";
 import { useSync } from "@ui/hooks/use-sync";
+import { waveLabel } from "@ui/components/sync/wave-card";
 import { openSettings, setShell, useShell } from "./shell-state";
 
 const ICONS: Record<Section, typeof Search> = {
@@ -107,14 +108,19 @@ export function TopBar() {
   const route = useRoute();
   const { together } = useShell();
   const sync = useSync();
-  const count = sync.room?.listeners.length ?? 0;
+  const room = sync.session === "connected" || sync.session === "reconnecting" ? sync.room : null;
+  const count = room?.listeners.length ?? 0;
+  const wave = room && route.section === "wave" ? waveLabel(room) : null;
   const history = useHistoryState();
   const Icon = ICONS[route.section];
   return (
     <header style={DRAG} className="flex h-[var(--ms-topbar)] items-center gap-1 pr-2 select-none min-[560px]:gap-2">
       <button
         type="button"
-        onClick={() => { setShell({ nativeWave: false }); navigate("/"); }}
+        onClick={() => {
+          if (window.matchMedia("(max-width: 959px)").matches) setShell({ together: false, invite: false });
+          if (location.pathname !== "/") navigate("/");
+        }}
         aria-label="Яндекс Музыка X, на главную"
         title="На главную"
         style={NO_DRAG}
@@ -141,6 +147,15 @@ export function TopBar() {
           </>
         )}
       </nav>
+      {wave && (
+        <button type="button" style={NO_DRAG} title={`${wave} · Открыть настройки волны`}
+          onClick={() => setShell({ together: true, tab: "wave", invite: false })}
+          className="hidden min-w-0 max-w-64 cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-[13px] text-muted-foreground hover:bg-surface-4 hover:text-strong focus-visible:ring-2 focus-visible:ring-brand min-[740px]:flex">
+          <AudioWaveform className="size-4 shrink-0 text-brand min-[1240px]:hidden" aria-hidden />
+          <span className="truncate">{wave}</span>
+          <ChevronRight className="size-3.5 shrink-0" aria-hidden />
+        </button>
+      )}
       <div className="min-w-0 flex-1" />
       <button
         type="button"

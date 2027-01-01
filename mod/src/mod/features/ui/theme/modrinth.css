@@ -370,44 +370,26 @@ html.ymsync-theme [class*="ChangeTimecodeBackground_backgroundProgressbar__"] {
 
 /* ---- главная: «Моя волна» ------------------------------------------------ */
 
-/*
- * Главная клиента — «Моя волна»: колесо пресетов слева и сама волна справа,
- * во всё окно. Здесь это две карточки, как блоки на главной Modrinth: колонка
- * «пресеты» и большая карточка волны, в которой живут её анимация и свечение.
- * Колесо — трёхмерный свайпер, его механика не трогается, меняется только рамка.
- */
-html.ymsync-theme [class*="VibePage_root__"][class*="VibePage_bigCardPanel__"] {
-  box-sizing: border-box;
-  height: 100%;
-  padding: 1rem;
-  gap: 1rem;
-  align-items: stretch;
-}
-html.ymsync-theme [class*="VibePage_wheel__"] {
-  flex: 0 0 min(36%, 22rem);
-  max-height: none;
-  height: 100%;
-  position: relative;
-  z-index: 1;
-}
-/* Колесо гасит свои края маской, а с ними и рамку — поэтому карточка под ним
-   нарисована отдельно, той же ширины. */
-html.ymsync-theme [class*="VibePage_root__"][class*="VibePage_bigCardPanel__"] {
-  position: relative;
-}
-html.ymsync-theme [class*="VibePage_root__"][class*="VibePage_bigCardPanel__"]::before {
-  content: "";
-  position: absolute;
-  inset: 1rem auto 1rem 1rem;
-  width: min(36%, 22rem);
-  border: 1px solid var(--ms-border);
-  border-radius: var(--ms-radius-lg);
-  background: var(--ms-surface-2-5);
-  pointer-events: none;
-}
-html.ymsync-theme [class*="WheelDesktop_wrapper__"] {
-  margin-inline: auto;
-  max-width: calc(100% - 1.5rem);
+/* У клиента до 768px режимы идут под плеером. Сохраняем его сетку. */
+@media (min-width: 768px) {
+  html.ymsync-theme [class*="VibePage_root__"][class*="VibePage_bigCardPanel__"] {
+    box-sizing: border-box;
+    padding: 1rem;
+    gap: 1rem;
+    align-items: stretch;
+  }
+  html.ymsync-theme [class*="VibePage_wheel__"] {
+    flex: 0 0 min(32%, 22rem);
+    min-width: 0;
+    max-height: none;
+    height: 100%;
+    background: var(--ms-surface-2-5);
+    border-radius: var(--ms-radius-lg);
+  }
+  html.ymsync-theme [class*="WheelDesktop_wrapper__"] {
+    margin-inline: auto;
+    max-width: calc(100% - 1.5rem);
+  }
 }
 html.ymsync-theme [class*="VibePage_meta__"] {
   flex: 1 1 auto;
@@ -561,18 +543,3 @@ html.ymsync-theme { --ymx-panel: clamp(346px, 31vw, 450px); }
     min-width: 0;
   }
 }
-html.ymsync-theme [class*="VibePage_root__"]:has(> #ymx-wave) {
-  position: relative;
-  padding: 0;
-}
-html.ymsync-theme [class*="VibePage_root__"]:has(> #ymx-wave[data-cover]) > :not(#ymx-wave) {
-  visibility: hidden;
-  pointer-events: none;
-}
-html.ymsync-theme #ymx-wave {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  pointer-events: none;
-}
-html.ymsync-theme #ymx-wave[data-cover] { pointer-events: auto; }
