@@ -1,3 +1,4 @@
+import { roomMediaKeys } from "./media-keys";
 // Связка плеера Яндекс Музыки с комнатой YandexSync.
 //
 // Ядро синхрона (ymsync-bridge, см. main/yandex-sync.ts) решает, что и с какой
@@ -319,6 +320,17 @@ export function command(cmd: RoomCommand) {
 function inRoom() {
   return state.session === "connected" && state.room !== null;
 }
+
+const setRoomKeys = roomMediaKeys(window.navigator?.mediaSession, (c) => command({ c }));
+subscribe(() => setRoomKeys(inRoom()));
+window.addEventListener("keydown", (event) => {
+  if (!inRoom()) return;
+  const key = event.key || event.code;
+  if (key !== "MediaTrackNext" && key !== "MediaTrackPrevious") return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  if (!event.repeat) command({ c: key === "MediaTrackNext" ? "next" : "prev" });
+}, true);
 
 function activity(text: string) {
   setState({ activity: text });

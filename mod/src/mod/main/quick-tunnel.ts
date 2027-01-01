@@ -74,7 +74,7 @@ export function startTunnel(assets: string, port: number, password: string,
   let child: ChildProcess | undefined;
   let closed = false;
   let link = "";
-  let registered = false;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let ready = false;
   let checking = false;
   const timer = setTimeout(() => fail(checking ? "Не удалось открыть ссылку Cloudflare. Проверьте сеть или выберите свой сервер." :
@@ -83,6 +83,7 @@ export function startTunnel(assets: string, port: number, password: string,
     if (closed) return;
     closed = true;
     clearTimeout(timer);
+    clearTimeout(retryTimer);
     gateway.close();
     child?.kill();
   }
@@ -93,16 +94,17 @@ export function startTunnel(assets: string, port: number, password: string,
   }
   // The new DNS name can lag behind registration. A premature lookup can
   // also cause Windows to cache a negative result for several seconds.
-  async function checkPage() {
-    while (!closed) {
+  async function checkPage(proc: ChildProcess) {
+    while (!closed && child === proc) {
       await new Promise((resolve) => setTimeout(resolve, 3000));
-      if (closed) return;
+      if (closed || child !== proc) return;
       try {
         const response = await fetch(link.split("#")[0]!, {
           redirect: "error", signal: AbortSignal.timeout(5000), credentials: "omit",
         });
         if (response.ok && (await response.text()).includes(INVITE_SCHEME + "://join/")) {
-          if (closed) return;
+          if (closed || child !== proc) return;
+          clearTimeout(retryTimer);
           ready = true;
           clearTimeout(timer);
           onReady(link);
@@ -114,26 +116,20 @@ export function startTunnel(assets: string, port: number, password: string,
       }
     }
   }
-  function line(text: string) {
-    if (closed || checking) return;
-    const url = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com(?=\s|$)/)?.[0];
-    if (url) link = parseInvitation(url + "/join#" + password)?.link ?? "";
-    if (text.includes("Registered tunnel connection")) registered = true;
-    if (link && registered) {
-      checking = true;
-      void checkPage();
-    }
-  }
   gateway.server.on("error", () => fail("Не удалось открыть локальную комнату."));
-  gateway.server.listen(0, "127.0.0.1", () => {
+  gateway.server.listen(0, "127.0.0.1", () => launch(false));
+  function launch(http2: boolean) {
+    link = "";
+    checking = false;
     const address = gateway.server.address();
     if (closed || !address || typeof address === "string") return;
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
       /^(SystemRoot|WINDIR|USERPROFILE|TEMP|TMP|LOCALAPPDATA|APPDATA)$/i.test(key)));
     const args = ["tunnel", "--config", path.join(assets, "quick-tunnel.yml"), "--no-autoupdate",
       "--metrics", "127.0.0.1:0", "--url", "http://127.0.0.1:" + address.port];
+    if (http2) args.push("--protocol", "http2");
     const unavailable = () => fail("Не удалось запустить cloudflared. Переустановите Яндекс Музыку X.");
-    let proc;
+    let proc: ReturnType<typeof spawn>;
     try {
       proc = spawn(path.join(assets, "cloudflared.exe"), args, { windowsHide: true, env, stdio: ["ignore", "pipe", "pipe"] });
     } catch {
@@ -141,10 +137,35 @@ export function startTunnel(assets: string, port: number, password: string,
       return;
     }
     child = proc;
-    proc.once("error", unavailable);
-    proc.once("exit", () => fail(ready ? "Туннель закрылся. Создайте комнату заново." :
-      "Cloudflare не создал туннель. Проверьте подключение и повторите попытку."));
-    for (const input of [proc.stdout, proc.stderr]) createInterface({ input }).on("line", line);
-  });
+    // A stalled QUIC connection can keep retrying until the entire room times out.
+    // Replace it once, keeping the bridge and room key. Ignore late events from it.
+    function retry() {
+      if (closed || ready || child !== proc) return;
+      clearTimeout(retryTimer);
+      child = undefined;
+      proc.kill();
+      launch(true);
+    }
+    if (!http2) retryTimer = setTimeout(retry, 30000);
+    proc.once("error", () => { if (child === proc) unavailable(); });
+    proc.once("exit", () => {
+      if (closed || child !== proc) return;
+      if (!ready && !http2) return retry();
+      fail(ready ? "Туннель закрылся. Создайте комнату заново." :
+        "Cloudflare не создал туннель после двух попыток. Проверьте подключение и повторите попытку.");
+    });
+    function line(text: string) {
+      if (closed || checking || child !== proc) return;
+      const url = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com(?=[\s|/"]|$)/)?.[0];
+      if (!url) return;
+      link = parseInvitation(url + "/join#" + password)?.link ?? "";
+      // A successful HTTPS probe proves registration even if the CLI log changes.
+      if (link) {
+        checking = true;
+        void checkPage(proc);
+      }
+    }
+    for (const input of [proc.stdout, proc.stderr]) createInterface({ input: input! }).on("line", line);
+  }
   return close;
 }
