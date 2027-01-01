@@ -9,6 +9,7 @@ import { useSync } from "@ui/hooks/use-sync";
 import { ShadowPortal } from "@ui/lib/shadow";
 import { FixedHost } from "@ui/shell/fixed-host";
 import { RailSettingsButton } from "@ui/shell/rail";
+import { useApplyAppearance } from "@ui/shell/appearance";
 import { SettingsModal } from "@ui/shell/settings";
 import { openSettings, setShell, useShell } from "@ui/shell/shell-state";
 import { Together } from "@ui/shell/together";
@@ -95,6 +96,7 @@ function useUpdateToast() {
 }
 
 export default function App() {
+  useApplyAppearance();
   useRoomMarks();
   useUpdateToast();
   const shell = useShell();

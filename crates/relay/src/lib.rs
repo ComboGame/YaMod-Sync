@@ -43,6 +43,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, info, warn};
 use ymsync_proto::discovery::{DISCOVERY_PORT, Discovery, MAX_DATAGRAM, MAX_ROOMS_IN_REPLY, RoomBrief};
 mod activity;
+mod collection;
 use ymsync_proto::message::{RoomAction, RoomFeed, Social};
 use ymsync_proto::{
     ClientMsg, Command, PROTOCOL_VERSION, PeerShare, PlaybackState, RepeatMode, RoomListing,
@@ -562,6 +563,7 @@ struct Member {
 #[derive(Default)]
 struct RoomState {
     feed: RoomFeed,
+    listening: collection::Listening,
     activity_id: u64,
     wave_generation: u64,
     // Parallel to queue, including duplicate track ids.
@@ -929,9 +931,11 @@ impl RoomState {
     /// Applies one peer's command. `Err` carries an error code for that peer;
     /// the room is left untouched in that case.
     fn apply(&mut self, command: Command, from: u64, now: i64) -> Result<Changed, &'static str> {
+        self.measure_listening(now);
+        let stopped_clock = self.playing && self.members.len() >= 2 && matches!(command, Command::Pause);
         let round = self.round;
         let mut changed = self.apply_command(command, from, now)?;
-        changed.roster |= self.round != round && !self.members.is_empty();
+        changed.roster |= stopped_clock || (self.round != round && !self.members.is_empty());
         Ok(changed)
     }
 
@@ -1286,6 +1290,7 @@ impl RoomState {
 }
 
 struct ReturnSeat {
+    prior_peer: u64,
     generation: u64,
     until: i64,
     social: Social,
@@ -1392,7 +1397,7 @@ impl Room {
     /// when somebody joins, leaves or renames themselves.
     fn publish_roster(&self) {
         self.tell_everyone(&ServerMsg::Roster {
-            feed: Some(self.state.feed.clone()),
+            feed: Some(self.state.room_feed()),
             peers: self.roster(),
         });
     }
@@ -1411,6 +1416,10 @@ type Rooms = Arc<Mutex<HashMap<String, Room>>>;
 
 fn error_message(code: &str) -> &'static str {
     match code {
+        "list_full" => "в плейлисте может быть до 60 треков",
+        "list_duplicate" => "этот трек уже в плейлисте",
+        "list_changed" => "плейлист изменился, проверьте его и повторите действие",
+        "list_title" => "укажите название плейлиста",
         "locked" => "управление доступно только ведущему",
         "slow_down" => "подождите секунду перед отправкой",
         "full_picks" => "в комнате уже 20 предложений",
@@ -1444,8 +1453,8 @@ async fn advance_ended_tracks(rooms: Rooms, mut shutdown: watch::Receiver<bool>)
             _ = ticker.tick() => {}
             _ = shutdown.changed() => return,
         }
-        let now = unix_ms();
         let mut guard = rooms.lock().await;
+        let now = unix_ms();
 
         for (name, room) in guard.iter_mut() {
             room.expire_seats(now);
@@ -1454,6 +1463,7 @@ async fn advance_ended_tracks(rooms: Rooms, mut shutdown: watch::Receiver<bool>)
             if room.peers.is_empty() {
                 continue;
             }
+            room.state.measure_listening(now);
             let revision = room.state.queue_revision;
             if room.state.advance_if_ended(now) {
                 debug!(room = %name, index = room.state.index, playing = room.state.playing, "track ended");
@@ -1462,6 +1472,9 @@ async fn advance_ended_tracks(rooms: Rooms, mut shutdown: watch::Receiver<bool>)
             if room.state.expire_barrier(now) {
                 debug!(room = %name, "not everyone was ready in time; starting anyway");
                 room.publish(Changed::STATE);
+            }
+            if std::mem::take(&mut room.state.listening.pending) {
+                room.publish_roster();
             }
             if room.state.expire_admin(now) {
                 info!(room = %name, "admin away too long; the role passes on");
@@ -1628,6 +1641,7 @@ async fn session(
         if reports_ready {
             room.state.reporter_joined(id);
         }
+        room.state.measure_listening(now);
         room.state.member_joined(id, client_id.clone(), plus);
         room.state.members.get_mut(&id).unwrap().name = room.peers[&id].name.clone();
         let resume = room.restore_seat(id, &client_id);
@@ -1696,6 +1710,7 @@ async fn session(
             .remove(&id)
             .is_some_and(|peer| peer.share.is_some());
         // Nobody waits for a peer that is gone.
+        room.state.measure_listening(unix_ms());
         let released = room.state.peer_left(id, unix_ms());
         if room.state.feeder() == Some(id)
             && room.state.members.get(&id).is_some_and(|m| m.social.mix)
@@ -1808,7 +1823,7 @@ async fn pump(
                 let feeder_before = room.state.feeder();
                 // A feeder handing its own wave on has to hear it went too; one
                 // switching its own wave off already knows.
-                let handing = matches!(command, Command::HandStation { .. } | Command::WavePick { .. } | Command::JoinMix { .. });
+                let handing = matches!(command, Command::Room { action: RoomAction::ListPlay { .. } } | Command::HandStation { .. } | Command::WavePick { .. } | Command::JoinMix { .. });
                 match room.state.apply(command, id, unix_ms()) {
                     Ok(changed) => {
                         room.publish(changed);
@@ -2812,6 +2827,77 @@ mod tests {
         assert!(room.state.feed.history.is_empty());
         assert!(room.state.authors.iter().all(String::is_empty));
         assert_eq!(ids(&room.state), ["1", "2"]);
+    }
+
+    #[test]
+    fn shared_list_is_separate_and_starts_with_original_credits() {
+        let mut room = room_with_a_wave(0);
+        room.members.get_mut(&3).unwrap().name = "Аня".into();
+        let add = action(RoomAction::ListAdd { track: track("9", 5000) });
+        room.apply(add.clone(), 3, 0).unwrap();
+        assert_eq!(room.apply(add, 2, 0), Err("list_duplicate"));
+        room.apply(action(RoomAction::ListAdd { track: track("10", 5000) }), 1, 0).unwrap();
+        room.apply(action(RoomAction::ListMove { id: 2, up: true }), 3, 0).unwrap();
+        assert_eq!(room.apply(action(RoomAction::ListDelete { id: 1 }), 2, 0), Err("not_admin"));
+        assert_eq!(ids(&room), ["1", "2"]);
+        let play = action(RoomAction::ListPlay { id: 1 });
+        assert_eq!(room.apply(play.clone(), 3, 0), Err("locked"));
+        room.apply(play, 1, 0).unwrap();
+        assert_eq!(ids(&room), ["10", "9"]);
+        assert_eq!(room.index, 1);
+        assert!(room.station.is_none());
+        assert_eq!(room.feed.history[0].name, "Аня");
+        room.apply(action(RoomAction::ListDelete { id: 1 }), 3, 0).unwrap();
+        assert_eq!(ids(&room), ["10", "9"]);
+    }
+
+    #[test]
+    fn reconnect_preserves_edit_rights_and_idle_expiry_resets_the_list() {
+        let mut room = Room { state: room_with_a_wave(0), ..Default::default() };
+        room.state.apply(action(RoomAction::ListAdd { track: track("9", 5000) }), 3, 0).unwrap();
+        room.keep_seat(3, 1);
+        room.state.member_left(3, 1);
+        room.state.member_joined(4, "guest".into(), None);
+        room.restore_seat(4, "guest");
+        assert_eq!(room.state.room_feed().collection.unwrap().items[0].peer, 4);
+        room.state.apply(action(RoomAction::ListDelete { id: 1 }), 4, 2).unwrap();
+        room.state.apply(action(RoomAction::ListAdd { track: track("8", 5000) }), 4, 3).unwrap();
+        room.state.members.clear();
+        room.empty_since = Some(std::time::Instant::now() - Duration::from_secs(61));
+        room.expire_seats(61_000);
+        let list = room.state.room_feed().collection.unwrap();
+        assert!(list.items.is_empty());
+        assert_eq!(list.together_ms, 0);
+    }
+
+    #[test]
+    fn importing_a_playlist_requires_admin_and_current_revision() {
+        let mut room = room_with_a_wave(0);
+        let import = action(RoomAction::ListReplace {
+            title: "Тест".into(), tracks: vec![track("m", 100)], revision: 0,
+        });
+        assert_eq!(room.apply(import.clone(), 3, 0), Err("not_admin"));
+        room.apply(import.clone(), 1, 0).unwrap();
+        assert_eq!(room.apply(import, 1, 0), Err("list_changed"));
+        assert_eq!(room.room_feed().collection.unwrap().items.len(), 1);
+    }
+
+    #[test]
+    fn listening_excludes_solo_pause_seek_and_time_after_end() {
+        let mut room = room_with_two_tracks(0);
+        room.member_joined(1, "one".into(), None);
+        room.measure_listening(2000);
+        room.member_joined(2, "two".into(), None);
+        room.members.get_mut(&2).unwrap().name = "Ира".into();
+        room.apply(Command::Pause, 1, 4000).unwrap();
+        room.apply(Command::Seek { position_ms: 9000 }, 1, 11000).unwrap();
+        room.apply(Command::Resume, 1, 12000).unwrap();
+        room.measure_listening(16000);
+        let data = room.room_feed().collection.unwrap();
+        assert_eq!(data.together_ms, 3000);
+        assert_eq!(data.plays, 1);
+        assert_eq!(data.artists, [("a".to_string(), 3000)]);
+        assert!(data.listeners.contains(&("Ира".to_string(), 3000)));
     }
 
     #[test]

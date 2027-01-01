@@ -58,7 +58,18 @@ export type Latency = {
 };
 
 /** Снапшот ядра, в той части, что нужна моду. */
+export type RoomCollection = {
+  revision: number;
+  title: string;
+  items: { id: number; name: string; peer: number; track: TrackRef }[];
+  together_ms: number;
+  plays: number;
+  artists: [string, number][];
+  listeners: [string, number][];
+};
+
 export type RoomFeed = {
+  collection?: RoomCollection | null;
   locked: boolean;
   messages: { id: number; peer: number; name: string; text: string; at: number }[];
   suggestions: { id: number; name: string; track: TrackRef; votes: number[] }[];
@@ -119,6 +130,11 @@ export type SyncConfig = {
 };
 
 export type RoomAction =
+  | { kind: "list_add"; track: TrackRef }
+  | { kind: "list_move"; id: number; up: boolean }
+  | { kind: "list_delete" | "list_play"; id: number }
+  | { kind: "list_rename"; title: string }
+  | { kind: "list_replace"; title: string; tracks: TrackRef[]; revision: number }
   | { kind: "chat"; text: string }
   | { kind: "suggest"; track: TrackRef }
   | { kind: "support"; id: number; on: boolean }
@@ -578,14 +594,14 @@ async function tracksFrom(entitiesData: any[]): Promise<TrackRef[]> {
     .filter((t: TrackRef | null): t is TrackRef => t !== null);
 }
 
-export async function suggestLink(value: string) {
+export async function suggestLink(value: string, kind: "suggest" | "list_add" = "suggest") {
   const match = value.trim().match(/^(?:https?:\/\/music\.yandex\.[a-z.]+\/(?:album\/\d+\/)?track\/)?(\d+)(?:[?#].*)?$/i);
   if (!match) throw new Error("Вставьте ссылку на трек Яндекс Музыки или его номер");
   const session = roomSession;
   const [track] = await tracksFrom([{ id: match[1] }]);
   if (!track) throw new Error("Трек не найден");
   if (roomSession !== session || !inRoom()) return;
-  roomAction({ kind: "suggest", track });
+  roomAction({ kind, track });
 }
 
 let roomSession = 0;

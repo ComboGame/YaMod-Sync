@@ -11,6 +11,7 @@ import { ListenerList } from "@ui/components/sync/listeners";
 import { QueueList } from "@ui/components/sync/queue";
 import { Playground } from "@ui/components/playground";
 import { IPChecker } from "@ui/components/ip-checker";
+import { Appearance } from "./appearance";
 import { FontChanger } from "@ui/components/font-changer";
 import { Devtools } from "@ui/components/devtools";
 import { DiscordRPC } from "@ui/components/discord-rpc";
@@ -294,7 +295,7 @@ export function SettingsModal({ screen, devtools }: { screen: SettingsScreen; de
               {screen === "room" && <RoomScreen sync={sync} />}
               {screen === "queue" && <QueueScreen sync={sync} />}
               {screen === "people" && <PeopleScreen sync={sync} />}
-              {screen === "appearance" && <FontChanger />}
+              {screen === "appearance" && <div className="flex flex-col gap-4"><Appearance /><FontChanger /></div>}
               {screen === "features" && <FeaturesScreen />}
               {screen === "system" && <SystemScreen devtools={devtools} />}
               {screen === "updates" && <UpdateCard />}

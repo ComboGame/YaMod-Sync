@@ -1,8 +1,10 @@
+import { useAppearance, palettes } from "./appearance";
 import { useLayoutEffect, useRef } from "react";
 
 // Перерисовка только при изменении размера или числа слушателей. Снимки плеера
 // приходят несколько раз в секунду и не должны перезапускать отрисовку полотна.
 export function WaveArt({ lines }: { lines: number }) {
+  const { accent } = useAppearance();
   const ref = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
     const canvas = ref.current!;
@@ -16,7 +18,7 @@ export function WaveArt({ lines }: { lines: number }) {
       canvas.height = Math.round(h * scale);
       ctx.scale(scale, scale);
       ctx.globalCompositeOperation = "lighter";
-      const palette = lines > 1 ? ["#37f69b", "#b89aff", "#ffae6f"] : ["#37f69b", "#7ddd52"];
+      const palette = accent === "mint" ? (lines > 1 ? ["#37f69b", "#b89aff", "#ffae6f"] : ["#37f69b", "#7ddd52"]) : palettes[accent].colors;
       palette.slice(0, Math.max(lines, 2)).forEach((color, k) => {
         const gradient = ctx.createLinearGradient(0, 0, w, 0);
         gradient.addColorStop(0, color + "00");
@@ -44,6 +46,6 @@ export function WaveArt({ lines }: { lines: number }) {
     const observer = new ResizeObserver(draw);
     observer.observe(canvas);
     return () => observer.disconnect();
-  }, [lines]);
+  }, [lines, accent]);
   return <canvas aria-hidden ref={ref} className="block h-[42%] min-h-0 w-full shrink" />;
 }

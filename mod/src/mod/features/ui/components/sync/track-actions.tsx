@@ -15,7 +15,7 @@ export function ReactionBurst({ room }: { room: RoomSnapshot }) {
   useLayoutEffect(() => {
     const before = previous.current;
     previous.current = new Map(room.listeners.map((l) => [l.peer, l.social?.reaction]));
-    if (!box.current || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!box.current || document.documentElement.dataset.ymxBursts === "off" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     for (const [peer, reaction] of previous.current) {
       if (!reaction || !before.has(peer) || before.get(peer) === reaction || box.current.childElementCount >= 8) continue;
       const symbol = document.createElement("span");

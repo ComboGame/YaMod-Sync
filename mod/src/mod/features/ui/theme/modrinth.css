@@ -35,12 +35,12 @@ html.ymsync-theme {
   --ms-text-muted: #9daaa6;
   --ms-text-faint: #6b7480;
 
-  --ms-brand: #4ff294;
-  --ms-brand-hover: #8ffcb9;
-  --ms-brand-pressed: #17b85a;
+  --ms-brand: var(--ymx-brand, #4ff294);
+  --ms-brand-hover: var(--ymx-brand-hover, #8ffcb9);
+  --ms-brand-pressed: var(--ymx-brand-pressed, #17b85a);
   --ms-on-brand: #000000;
-  --ms-brand-highlight: rgba(79, 242, 148, 0.16);
-  --ms-brand-ring: rgba(79, 242, 148, 0.45);
+  --ms-brand-highlight: var(--ymx-brand-highlight, rgba(79, 242, 148, 0.16));
+  --ms-brand-ring: var(--ymx-brand-ring, rgba(79, 242, 148, 0.45));
   --ms-red: #ed4661;
   --ms-orange: #e08325;
 

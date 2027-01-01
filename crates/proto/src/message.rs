@@ -73,6 +73,12 @@ pub struct Social {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RoomAction {
+    ListAdd { track: TrackRef },
+    ListMove { id: u64, up: bool },
+    ListDelete { id: u64 },
+    ListReplace { title: String, tracks: Vec<TrackRef>, revision: u64 },
+    ListRename { title: String },
+    ListPlay { id: u64 },
     Chat { text: String },
     Suggest { track: TrackRef },
     Support { id: u64, on: bool },
@@ -111,10 +117,31 @@ pub struct Played {
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoomFeed {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collection: Option<Collection>,
     pub locked: bool,
     pub messages: Vec<ChatLine>,
     pub suggestions: Vec<Suggestion>,
     pub history: Vec<Played>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListItem {
+    pub id: u64,
+    pub peer: u64,
+    pub name: String,
+    pub track: TrackRef,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Collection {
+    pub revision: u64,
+    pub title: String,
+    pub items: Vec<ListItem>,
+    pub together_ms: u64,
+    pub plays: u64,
+    pub artists: Vec<(String, u64)>,
+    pub listeners: Vec<(String, u64)>,
 }
 
 /// One listener, as the room's list of them shows it.

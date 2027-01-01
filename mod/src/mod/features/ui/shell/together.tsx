@@ -4,6 +4,7 @@ import { Button } from "@ui/components/ui/button";
 import { JoinForm } from "@ui/components/sync/join-form";
 import { ListenerList } from "@ui/components/sync/listeners";
 import { QueueList } from "@ui/components/sync/queue";
+import { SharedList, ListeningStats, ViewSwitch } from "@ui/components/sync/collection";
 import { Access, RoomChat, History, Suggestions } from "@ui/components/sync/room-feed";
 import { TrackActions } from "@ui/components/sync/track-actions";
 import { WaveCard } from "@ui/components/sync/wave-card";
@@ -17,6 +18,9 @@ import { roomDetails } from "./room-details";
 function Connected({ sync }: { sync: SyncState }) {
   const room = sync.room!;
   const shell = useShell();
+  const [playlist, setPlaylist] = useState(false);
+  const [stats, setStats] = useState(false);
+  const collection = room.feed?.collection;
   const [copied, setCopied] = useState<"ok" | "failed" | null>(null);
   const details = sync.quick ? sync.link : roomDetails(room.hosting || sync.server, sync.roomName);
   const status = syncState(room);
@@ -27,6 +31,8 @@ function Connected({ sync }: { sync: SyncState }) {
   const tabs = room.feed ? (["queue", "people", "wave", "chat", "history"] as const) : (["queue", "people", "wave"] as const);
   const title = { queue: "Очередь", people: "Люди", wave: "Волна", chat: "Чат", history: "История" };
   const tab = !room.feed && (shell.tab === "chat" || shell.tab === "history") ? "queue" : shell.tab;
+  useEffect(() => { if (shell.invite) setPlaylist(false); }, [shell.invite]);
+  const focused = !!collection && ((tab === "queue" && playlist) || (tab === "history" && stats));
   useEffect(() => {
     if (!copied) return;
     const timeout = window.setTimeout(() => setCopied(null), 2600);
@@ -47,7 +53,7 @@ function Connected({ sync }: { sync: SyncState }) {
         <SyncDot tone={sync.session === "reconnecting" ? "catching" : status.tone} />
         {sync.session === "reconnecting" ? "Переподключаемся…" : status.text}
       </div>
-      {sync.quick ? (
+      {!focused && (sync.quick ? (
         <div className="flex flex-col gap-2">
           {sync.link ? <>
             <Button onClick={copy} disabled={sync.session !== "connected"}>
@@ -79,8 +85,8 @@ function Connected({ sync }: { sync: SyncState }) {
           ) : <p>Уточните адрес у владельца сервера. Пароль передайте отдельно.</p>}
         </div>
       )}
-      </>}
-      {room.track && <TrackActions room={room} />}
+      </>)}
+      {!focused && room.track && <TrackActions room={room} />}
       <div className="flex shrink-0 flex-wrap justify-between gap-1 border-b border-surface-5">
         {tabs.map((id) => (
           <button key={id} aria-pressed={tab === id} onClick={() => setShell({ tab: id })}
@@ -90,13 +96,17 @@ function Connected({ sync }: { sync: SyncState }) {
           </button>
         ))}
       </div>
-      <div className="min-h-32 flex-1 overflow-y-auto overscroll-contain" inert={sync.session !== "connected"} key={tab}>
-        {tab === "queue" && room.feed && <Suggestions room={room} />}
-        {tab === "queue" && (room.queue.length ? <QueueList room={room} /> :
-          <p className="text-sm">Включите трек или альбом в приложении или запустите «Мою волну» на вкладке «Волна».</p>)}
+      {collection && tab === "queue" && <ViewSwitch active={playlist} labels={["Сейчас играет", "Общий плейлист"]} change={(on) => { setShell({ invite: false }); setPlaylist(on); }} />}
+      {collection && tab === "history" && <ViewSwitch active={stats} labels={["Недавние", "Статистика"]} change={setStats} />}
+      <div className="min-h-32 flex-1 overflow-y-auto overscroll-contain" inert={sync.session !== "connected"} key={tab + playlist + stats}>
+        {tab === "queue" && (collection && playlist ? <SharedList room={room} data={collection} /> : <>
+          {room.feed && <Suggestions room={room} />}
+          {room.queue.length ? <QueueList room={room} /> :
+            <p className="text-sm">Включите трек или альбом в приложении или запустите «Мою волну» на вкладке «Волна».</p>}
+        </>)}
         {tab === "people" && <>{room.feed && <Access room={room} />}<ListenerList room={room} compact /></>}
         {tab === "chat" && <RoomChat room={room} />}
-        {tab === "history" && <History room={room} />}
+        {tab === "history" && (stats && collection ? <ListeningStats data={collection} /> : <History room={room} />)}
         {shell.tab === "wave" && <WaveCard room={room} />}
       </div>
       {notice && <p role="status" className="text-[13px] text-muted-foreground">{notice}</p>}

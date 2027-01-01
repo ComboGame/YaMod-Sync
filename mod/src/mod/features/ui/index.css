@@ -25,12 +25,12 @@
   --ms-text: #bdc9c4;
   --ms-text-muted: #9daaa6;
 
-  --ms-brand: #4ff294;
-  --ms-brand-hover: #8ffcb9;
+  --ms-brand: var(--ymx-brand, #4ff294);
+  --ms-brand-hover: var(--ymx-brand-hover, #8ffcb9);
   --ms-on-brand: #000000;
-  --ms-brand-soft: rgba(79, 242, 148, 0.2);
-  --ms-brand-highlight: rgba(79, 242, 148, 0.25);
-  --ms-brand-gradient: linear-gradient(0deg, rgba(22, 66, 51, 0.15) 0%, rgba(55, 137, 73, 0.1) 100%);
+  --ms-brand-soft: var(--ymx-brand-soft, rgba(79, 242, 148, 0.2));
+  --ms-brand-highlight: var(--ymx-brand-highlight, rgba(79, 242, 148, 0.25));
+  --ms-brand-gradient: var(--ymx-brand-gradient, linear-gradient(0deg, rgba(22, 66, 51, 0.15) 0%, rgba(55, 137, 73, 0.1) 100%));
   --ms-button-gradient: linear-gradient(180deg, #1c2220 0%, #29312f 100%);
   --ms-red: #ed4661;
   --ms-orange: #e08325;

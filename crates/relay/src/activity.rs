@@ -58,6 +58,14 @@ impl RoomState {
         let name = self.sender_name(from);
         let me = self.members.get_mut(&from).ok_or("no_such_peer")?;
         match action {
+            action @ (RoomAction::ListAdd { .. }
+            | RoomAction::ListMove { .. }
+            | RoomAction::ListDelete { .. }
+            | RoomAction::ListReplace { .. }
+            | RoomAction::ListRename { .. }
+            | RoomAction::ListPlay { .. }) => {
+                return self.edit_collection(action, from, now);
+            }
             RoomAction::Chat { text } => {
                 let text: String = text
                     .trim()
@@ -215,12 +223,14 @@ impl Room {
         if self
             .empty_since
             .is_some_and(|t| t.elapsed() >= Duration::from_secs(60))
-            && (!self.state.feed.messages.is_empty()
+            && (self.state.feed.collection.is_some()
+                || !self.state.feed.messages.is_empty()
                 || !self.state.feed.history.is_empty()
                 || !self.state.feed.suggestions.is_empty()
                 || self.state.feed.locked)
         {
             self.state.feed = RoomFeed::default();
+            self.state.listening = Default::default();
             self.state.authors.fill(String::new());
             self.returning.clear();
         }
@@ -246,6 +256,7 @@ impl Room {
         self.returning.insert(
             member.client_id.clone(),
             ReturnSeat {
+                prior_peer: id,
                 until: now + 60_000,
                 social: Social {
                     round: self.state.round,
@@ -271,6 +282,13 @@ impl Room {
             && self.state.wave_generation == seat.generation;
         if self.state.feed.locked {
             member.social.vote = false;
+        }
+        if let Some(list) = &mut self.state.feed.collection {
+            for item in &mut list.items {
+                if item.peer == seat.prior_peer {
+                    item.peer = id;
+                }
+            }
         }
         for suggestion in &mut self.state.feed.suggestions {
             if seat.votes.contains(&suggestion.id) {
