@@ -215,6 +215,9 @@ async fn supervise(
                 continue;
             }
         };
+        if attempt > 0 {
+            while commands.try_recv().is_ok() {}
+        }
         attempt = 0;
         if let (Some(id), Some(server)) = (&start.tunnel_id, &relay) {
             let _ = out.send(Output::Tunnel {
@@ -297,6 +300,9 @@ async fn supervise(
         };
         warn!("сессия оборвалась: {message}");
         status(SessionState::Reconnecting, Some(message));
+        // Never replay clicks from the interrupted session after reconnect.
+        while commands.try_recv().is_ok() {}
+        attempt = 1;
         tokio::select! {
             _ = tokio::time::sleep(BACKOFF[0]) => {}
             changed = wanted.changed() => if changed.is_err() { return; },

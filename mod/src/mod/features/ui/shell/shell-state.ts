@@ -7,7 +7,7 @@ export type ShellState = {
   settings: SettingsScreen | null;
   together: boolean;
   nativeWave: boolean;
-  tab: "queue" | "people" | "wave";
+  tab: "queue" | "people" | "wave" | "chat" | "history";
   invite: boolean;
 };
 

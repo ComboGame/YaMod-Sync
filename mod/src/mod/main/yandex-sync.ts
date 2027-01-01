@@ -176,6 +176,10 @@ function ensureBridge(): ChildProcessWithoutNullStreams {
       if (message?.t === "status") {
         // A previous session may finish shutting down after the next start.
         if (message.state === "stopped") return;
+        if (message.state === "reconnecting" && message.error?.includes("(removed)")) {
+          stopSession("Ведущий исключил вас из комнаты.");
+          return;
+        }
         if (message.state === "reconnecting" && tunnel) {
           stopSession("Связь с локальной комнатой потеряна. Создайте её заново.");
           return;

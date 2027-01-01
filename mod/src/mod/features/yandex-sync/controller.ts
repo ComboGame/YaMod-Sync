@@ -28,7 +28,7 @@ export type SessionState = "stopped" | "connecting" | "connected" | "reconnectin
 export type Reaction = "heart" | "fire" | "dance" | "laugh";
 
 export type Listener = {
-  social?: { round: number; vote: boolean; reaction: Reaction | null; mix: boolean } | null;
+  social?: { round: number; vote: boolean; liked?: boolean; reaction: Reaction | null; mix: boolean } | null;
   /** id участника у релея: его называют команды админа. */
   peer: number;
   name: string;
@@ -58,7 +58,15 @@ export type Latency = {
 };
 
 /** Снапшот ядра, в той части, что нужна моду. */
+export type RoomFeed = {
+  locked: boolean;
+  messages: { id: number; peer: number; name: string; text: string; at: number }[];
+  suggestions: { id: number; name: string; track: TrackRef; votes: number[] }[];
+  history: { round: number; title: string; artist: string; name: string; likes: string[] }[];
+};
+
 export type RoomSnapshot = {
+  feed?: RoomFeed | null;
   connected: boolean;
   peers: number;
   /** Очередь приходит отдельным сообщением и подставляется сюда. */
@@ -110,7 +118,17 @@ export type SyncConfig = {
   advertise: string;
 };
 
+export type RoomAction =
+  | { kind: "chat"; text: string }
+  | { kind: "suggest"; track: TrackRef }
+  | { kind: "support"; id: number; on: boolean }
+  | { kind: "accept" | "dismiss"; id: number }
+  | { kind: "like"; round: number; on: boolean }
+  | { kind: "lock"; on: boolean }
+  | { kind: "remove"; peer: number };
+
 export type RoomCommand =
+  | { c: "room"; action: RoomAction }
   | { c: "toggle" }
   | { c: "next" }
   | { c: "prev" }
@@ -265,7 +283,20 @@ export async function disconnect() {
   setState({ session: "stopped", room: null, error: null, activity: null, quick: undefined, link: undefined });
 }
 
+export function locked(room?: RoomSnapshot | null) {
+  return !!room?.feed?.locked && !room.admin;
+}
+
+export function roomAction(action: RoomAction) {
+  command({ c: "room", action });
+}
+
 export function command(cmd: RoomCommand) {
+  if (state.session === "reconnecting") return;
+  if (locked(state.room) && !(cmd.c === "join_mix" && !cmd.join) && !["room", "react", "name", "wave_feedback"].includes(cmd.c)) {
+    activity("Плеером управляет ведущий");
+    return;
+  }
   sync?.command(cmd);
 }
 
@@ -547,9 +578,26 @@ async function tracksFrom(entitiesData: any[]): Promise<TrackRef[]> {
     .filter((t: TrackRef | null): t is TrackRef => t !== null);
 }
 
-function queueFromApp(params: any, where: "next" | "last") {
+export async function suggestLink(value: string) {
+  const match = value.trim().match(/^(?:https?:\/\/music\.yandex\.[a-z.]+\/(?:album\/\d+\/)?track\/)?(\d+)(?:[?#].*)?$/i);
+  if (!match) throw new Error("Вставьте ссылку на трек Яндекс Музыки или его номер");
+  const session = roomSession;
+  const [track] = await tracksFrom([{ id: match[1] }]);
+  if (!track) throw new Error("Трек не найден");
+  if (roomSession !== session || !inRoom()) return;
+  roomAction({ kind: "suggest", track });
+}
+
+let roomSession = 0;
+function queueFromApp(params: any, where: "next" | "last" | "suggest") {
+  const session = roomSession;
   void tracksFrom(params?.entitiesData).then((tracks) => {
-    if (!tracks.length) return;
+    if (!tracks.length || roomSession !== session || !inRoom()) return;
+    if (where === "suggest") {
+      roomAction({ kind: "suggest", track: tracks[0]! });
+      activity("Трек отправлен на голосование");
+      return;
+    }
     activity(where === "next" ? "Вы поставили трек следующим для всей комнаты" : "Вы добавили в очередь комнаты");
     command(where === "next" ? { c: "play_next", tracks } : { c: "enqueue", tracks });
   });
@@ -654,7 +702,7 @@ export function waveOwner(room: RoomSnapshot | null): string | null {
 
 /** Без Плюса волну не вести: её треки подбирались бы с вашего аккаунта. */
 export function canStartWave(room: RoomSnapshot | null): boolean {
-  return room?.has_plus !== false;
+  return !locked(room) && room?.has_plus !== false;
 }
 
 export const NEEDS_PLUS_TEXT = "Волну включает участник с Плюсом. Вы услышите треки, доступные вашему аккаунту.";
@@ -693,6 +741,14 @@ function installInterceptors(facade: any) {
       const vibe = name === "playContext" && args[0]?.contextData?.type === "vibe";
       if (otherPlayback && !vibe) return original.apply(this, args);
       const owner = OWNER_ONLY.has(name) ? waveOwner(state.room) : null;
+      if (state.room?.feed && (owner || locked(state.room)) && ["inject", "injectLast", "injectNext"].includes(name)) {
+        queueFromApp(args[0], "suggest");
+        return Promise.resolve();
+      }
+      if (locked(state.room)) {
+        activity("Плеером управляет ведущий");
+        return Promise.resolve();
+      }
       if (owner && (name === "playContext" || ours(sonata.snapshot()))) {
         refuseGuest(owner);
         return Promise.resolve();
@@ -844,6 +900,7 @@ sync?.onEvent((message: any) => {
       if (state.quick === "host") setState({ link: message.link });
       break;
     case "status": {
+      if (message.state !== state.session) roomSession++;
       if (message.state !== "connected" && message.state !== state.session) roomLoads.reset();
       setState({
         session: message.state,

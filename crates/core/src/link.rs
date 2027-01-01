@@ -244,7 +244,7 @@ impl Link {
 
         let reader = {
             let clock = Arc::clone(&clock);
-            tokio::spawn(async move { read_loop(read, sampler, clock, event_tx).await })
+            tokio::spawn(async move { read_loop(read, sampler, clock, event_tx, probe_every).await })
         };
 
         let prober = {
@@ -350,8 +350,12 @@ async fn read_loop(
     mut sampler: ClockSampler,
     clock: Arc<Clock>,
     events: mpsc::UnboundedSender<Event>,
+    probe_every: Duration,
 ) {
-    while let Some(frame) = read.next().await {
+    // A black-holed WebSocket may never send Close. The relay normally
+    // answers every clock probe and expires silent peers after 30 seconds.
+    let silence = probe_every.saturating_mul(4).max(Duration::from_secs(35));
+    while let Ok(Some(frame)) = tokio::time::timeout(silence, read.next()).await {
         let msg = match frame {
             Ok(msg) => msg,
             Err(err) => {
@@ -402,7 +406,7 @@ fn as_event(msg: ServerMsg) -> Option<Event> {
         ServerMsg::Station { id, yours, taken } => Some(Event::Station { id, yours, taken }),
         ServerMsg::TakeStation { id } => Some(Event::TakeStation { id }),
         ServerMsg::Shares { peers } => Some(Event::Shares { peers }),
-        ServerMsg::Roster { peers } => Some(Event::Roster { peers }),
+        ServerMsg::Roster { peers, feed } => Some(Event::Roster { peers, feed }),
         ServerMsg::Error { code, message } => Some(Event::Error { code, message }),
         // Handled where the connection is set up, and meaningless afterwards.
         ServerMsg::Welcome { .. } | ServerMsg::TimeRes { .. } | ServerMsg::Rooms { .. } => None,

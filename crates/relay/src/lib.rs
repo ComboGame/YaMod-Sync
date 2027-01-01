@@ -42,6 +42,8 @@ use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, info, warn};
 use ymsync_proto::discovery::{DISCOVERY_PORT, Discovery, MAX_DATAGRAM, MAX_ROOMS_IN_REPLY, RoomBrief};
+mod activity;
+use ymsync_proto::message::{RoomAction, RoomFeed, Social};
 use ymsync_proto::{
     ClientMsg, Command, PROTOCOL_VERSION, PeerShare, PlaybackState, RepeatMode, RoomListing,
     RosterEntry, ServerMsg, TrackRef, secret_eq, unix_ms,
@@ -543,6 +545,8 @@ impl Changed {
 /// What the room knows about a listener beyond their connection.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Member {
+    name: String,
+    last_chat: Option<i64>,
     social: ymsync_proto::message::Social,
     /// The installation's id; empty from clients that do not send one, which
     /// can therefore never be admin.
@@ -557,6 +561,11 @@ struct Member {
 /// only speaks when something actually changes.
 #[derive(Default)]
 struct RoomState {
+    feed: RoomFeed,
+    activity_id: u64,
+    wave_generation: u64,
+    // Parallel to queue, including duplicate track ids.
+    authors: Vec<String>,
     round: u64,
     seq: u64,
     queue: Vec<TrackRef>,
@@ -629,6 +638,10 @@ impl RoomState {
     /// reconnect does not cost it.
     fn member_left(&mut self, peer: u64, now: i64) {
         self.members.remove(&peer);
+        for pick in &mut self.feed.suggestions {
+            pick.votes.retain(|p| *p != peer);
+        }
+        self.rank();
         if self.admin.is_some() && self.admin_peer().is_none() {
             self.admin_away_since.get_or_insert(now);
         }
@@ -656,7 +669,8 @@ impl RoomState {
         let Some(since) = self.admin_away_since else {
             return false;
         };
-        if now - since < ADMIN_GRACE_MS {
+        let grace = if self.feed.locked { 60_000 } else { ADMIN_GRACE_MS };
+        if now - since < grace {
             return false;
         }
         let Some(heir) = self
@@ -704,6 +718,7 @@ impl RoomState {
         for i in (start + 1..self.queue.len()).rev() {
             let j = start + self.random_below(i - start + 1);
             self.queue.swap(i, j);
+            self.authors.swap(i, j);
         }
     }
 
@@ -752,6 +767,7 @@ impl RoomState {
         self.round += 1;
         for member in self.members.values_mut() {
             member.social.vote = false;
+            member.social.liked = false;
             member.social.reaction = None;
         }
     }
@@ -764,6 +780,7 @@ impl RoomState {
     }
 
     fn clear_mix(&mut self) {
+        self.wave_generation += 1;
         for member in self.members.values_mut() {
             member.social.mix = false;
         }
@@ -774,6 +791,7 @@ impl RoomState {
     /// was still downloading come in four seconds late, and the room with it.
     fn start_at(&mut self, index: usize, now: i64) {
         self.new_round();
+        self.remember_track(index);
         self.index = index;
         self.position_ms = 0;
         self.at_server_ms = now;
@@ -804,6 +822,7 @@ impl RoomState {
     /// the way any latecomer is.
     fn continue_at(&mut self, index: usize, starts_at: i64) {
         self.new_round();
+        self.remember_track(index);
         self.index = index;
         self.position_ms = 0;
         self.at_server_ms = starts_at;
@@ -889,7 +908,7 @@ impl RoomState {
         if self.repeat == RepeatMode::One {
             // The same track from the top, until somebody skips it.
             self.continue_at(self.index, starts_at);
-        } else if self.index + 1 < self.queue.len() {
+        } else if self.promote_winner() || self.index + 1 < self.queue.len() {
             self.continue_at(self.index + 1, starts_at);
         } else if self.repeat == RepeatMode::All && !self.queue.is_empty() {
             // Round again, in the same order — shuffled or not. Reshuffling here
@@ -932,6 +951,15 @@ impl RoomState {
         // Claiming the wave itself is refused further down, as `station_taken`.
         // The admin is held to neither: running the room is the point of it.
         let admin = self.is_admin(from);
+        if self.feed.locked && !admin && !matches!(command,
+            Command::React { .. } | Command::Room { .. }
+            | Command::WavePick { .. } | Command::JoinMix { join: false }
+        ) && !(self.feeder() == Some(from) && matches!(command,
+            Command::SetStation { .. } | Command::Enqueue { .. }
+        )) {
+            return Err("locked");
+        }
+        let author = self.sender_name(from);
         if reshapes_queue
             && !admin
             && self
@@ -942,6 +970,7 @@ impl RoomState {
             return Err("station_owned");
         }
         let changed = match command {
+            Command::Room { action } => self.room_action(action, from, now)?,
             Command::React { round, reaction } => {
                 if round != self.round || self.queue.is_empty() {
                     return Ok(Changed::NOTHING);
@@ -1012,6 +1041,7 @@ impl RoomState {
                 // the peer asking for these tracks means these tracks.
                 self.station = None;
                 self.clear_mix();
+                self.authors = vec![author; tracks.len()];
                 self.queue = tracks;
                 self.queue_revision += 1;
                 self.start_at(start.min(self.queue.len() - 1), now);
@@ -1032,9 +1062,11 @@ impl RoomState {
                     for track in tracks {
                         let first = (self.index + 1).min(self.queue.len());
                         let at = first + self.random_below(self.queue.len() - first + 1);
+                        self.authors.insert(at, author.clone());
                         self.queue.insert(at, track);
                     }
                 } else {
+                    self.authors.extend(std::iter::repeat_n(author, tracks.len()));
                     self.queue.extend(tracks);
                 }
                 self.queue_revision += 1;
@@ -1058,6 +1090,7 @@ impl RoomState {
                     (self.index + 1).min(self.queue.len())
                 };
                 let count = tracks.len();
+                self.authors.splice(at..at, std::iter::repeat_n(author, count));
                 self.queue.splice(at..at, tracks);
                 self.queue_revision += 1;
                 if take_over {
@@ -1096,6 +1129,11 @@ impl RoomState {
                 Changed::STATE
             }
             Command::Next => {
+                if self.promote_winner() {
+                    let next = (self.index + 1).min(self.queue.len() - 1);
+                    self.start_at(next, now);
+                    return Ok(self.bump(Changed { queue: true, ..Changed::STATION }));
+                }
                 if self.queue.is_empty() {
                     return Err("empty_queue");
                 }
@@ -1247,8 +1285,20 @@ impl RoomState {
     }
 }
 
+struct ReturnSeat {
+    generation: u64,
+    until: i64,
+    social: Social,
+    votes: Vec<u64>,
+    station: Option<String>,
+    led: bool,
+}
+
 #[derive(Default)]
 struct Room {
+    disconnect: HashMap<u64, tokio::sync::oneshot::Sender<()>>,
+    removed: HashMap<String, i64>,
+    returning: HashMap<String, ReturnSeat>,
     peers: HashMap<u64, Peer>,
     state: RoomState,
     /// Set while nobody is connected. The room and its queue are kept so a
@@ -1342,6 +1392,7 @@ impl Room {
     /// when somebody joins, leaves or renames themselves.
     fn publish_roster(&self) {
         self.tell_everyone(&ServerMsg::Roster {
+            feed: Some(self.state.feed.clone()),
             peers: self.roster(),
         });
     }
@@ -1360,6 +1411,12 @@ type Rooms = Arc<Mutex<HashMap<String, Room>>>;
 
 fn error_message(code: &str) -> &'static str {
     match code {
+        "locked" => "управление доступно только ведущему",
+        "slow_down" => "подождите секунду перед отправкой",
+        "full_picks" => "в комнате уже 20 предложений",
+        "bad_track" => "не удалось прочитать трек",
+        "already_suggested" => "этот трек уже предложили",
+        "gone" => "предложение уже снято или играет",
         "empty_queue" => "в комнате нечего играть",
         "queue_too_long" => "очередь не может быть такой длинной",
         "no_such_index" => "в очереди нет такого номера",
@@ -1391,14 +1448,16 @@ async fn advance_ended_tracks(rooms: Rooms, mut shutdown: watch::Receiver<bool>)
         let mut guard = rooms.lock().await;
 
         for (name, room) in guard.iter_mut() {
+            room.expire_seats(now);
             // An empty room is frozen on purpose; never run its queue down with
             // nobody listening.
             if room.peers.is_empty() {
                 continue;
             }
+            let revision = room.state.queue_revision;
             if room.state.advance_if_ended(now) {
                 debug!(room = %name, index = room.state.index, playing = room.state.playing, "track ended");
-                room.publish(Changed::STATION);
+                room.publish(Changed { queue: room.state.queue_revision != revision, ..Changed::STATION });
             }
             if room.state.expire_barrier(now) {
                 debug!(room = %name, "not everyone was ready in time; starting anyway");
@@ -1541,11 +1600,19 @@ async fn session(
         }
     };
 
+    let (disconnect, kicked) = tokio::sync::oneshot::channel();
     // Join. Every peer is equal now, so nobody is ever turned away for the role
     // it wants; it is simply brought up to date with the room.
     let peers = {
         let mut guard = rooms.lock().await;
         let room = guard.entry(room_name.clone()).or_default();
+        let now = unix_ms();
+        room.expire_seats(now);
+        if room.removed.contains_key(&client_id) {
+            reject(tx, "removed", "Ведущий исключил вас из комнаты");
+            return Ok(());
+        }
+        room.disconnect.insert(id, disconnect);
         room.peers.insert(
             id,
             Peer {
@@ -1561,7 +1628,9 @@ async fn session(
         if reports_ready {
             room.state.reporter_joined(id);
         }
-        room.state.member_joined(id, client_id, plus);
+        room.state.member_joined(id, client_id.clone(), plus);
+        room.state.members.get_mut(&id).unwrap().name = room.peers[&id].name.clone();
+        let resume = room.restore_seat(id, &client_id);
         let peers = room.peers.len();
 
         for (other_id, peer) in &room.peers {
@@ -1600,17 +1669,28 @@ async fn session(
                 state: room.state.snapshot(),
             }));
         }
+        if let Some(station) = resume {
+            room.publish(Changed::STATE);
+            room.tell(id, &ServerMsg::TakeStation { id: station });
+        }
         peers
     };
     info!(peer = id, %addr, room = %room_name, client = %client, peers, "joined");
 
-    let outcome = pump(ws_rx, tx, id, addr, &room_name, rooms, policy.lan_share).await;
+    let outcome = tokio::select! {
+        biased;
+        _ = kicked => Ok(()),
+        result = pump(ws_rx, tx, id, addr, &room_name, rooms, policy.lan_share) => result,
+    };
 
     // Leave.
     let mut guard = rooms.lock().await;
     if let Some(room) = guard.get_mut(&room_name) {
         // A peer that has gone cannot serve anything, and its endpoint is stale
         // the moment its socket closes.
+        if room.disconnect.remove(&id).is_some() {
+            room.keep_seat(id, unix_ms());
+        }
         let was_sharing = room
             .peers
             .remove(&id)
@@ -1718,6 +1798,13 @@ async fn pump(
                 let Some(room) = guard.get_mut(room_name) else {
                     continue;
                 };
+                if !room.disconnect.contains_key(&id) { return Ok(()); }
+                if let Command::Room { action: RoomAction::Remove { peer } } = command {
+                    if !room.remove_listener(id, peer, unix_ms()) {
+                        reject(tx, "not_admin", "Нельзя исключить этого участника");
+                    }
+                    continue;
+                }
                 let feeder_before = room.state.feeder();
                 // A feeder handing its own wave on has to hear it went too; one
                 // switching its own wave off already knows.
@@ -1832,10 +1919,16 @@ async fn pump(
                 if peer.name == name {
                     continue;
                 }
-                peer.name = name;
+                peer.name = name.clone();
+                if let Some(member) = room.state.members.get_mut(&id) { member.name = name; }
                 room.publish_roster();
             }
-            ClientMsg::Bye => return Ok(()),
+            ClientMsg::Bye => {
+                if let Some(room) = rooms.lock().await.get_mut(room_name) {
+                    room.disconnect.remove(&id);
+                }
+                return Ok(());
+            }
             ClientMsg::Hello { .. } | ClientMsg::ListRooms { .. } => {
                 debug!(peer = id, "ignoring a second hello");
             }
@@ -2701,6 +2794,114 @@ mod tests {
             .apply(Command::SetStation { id: Some("wave".into()) }, 2, now)
             .unwrap();
         state
+    }
+
+    fn action(action: RoomAction) -> Command {
+        Command::Room { action }
+    }
+
+    #[test]
+    fn idle_room_keeps_queue_but_forgets_conversation() {
+        let mut room = Room { state: room_with_two_tracks(0), ..Default::default() };
+        room.state.member_joined(1, "a".into(), Some(true));
+        room.state.apply(action(RoomAction::Chat { text: "hello".into() }), 1, 0).unwrap();
+        room.state.member_left(1, 1);
+        room.empty_since = Some(std::time::Instant::now() - Duration::from_secs(61));
+        room.expire_seats(61_000);
+        assert!(room.state.feed.messages.is_empty());
+        assert!(room.state.feed.history.is_empty());
+        assert!(room.state.authors.iter().all(String::is_empty));
+        assert_eq!(ids(&room.state), ["1", "2"]);
+    }
+
+    #[test]
+    fn chat_is_bounded_and_rate_limited() {
+        let mut state = room_with_a_wave(0);
+        let send = action(RoomAction::Chat { text: " привет ".repeat(100) });
+        state.apply(send.clone(), 2, 0).unwrap();
+        assert_eq!(state.apply(send.clone(), 2, 10), Err("slow_down"));
+        for i in 1..55 {
+            state.apply(send.clone(), 2, i * 500).unwrap();
+        }
+        assert_eq!(state.feed.messages.len(), 50);
+        assert_eq!(state.feed.messages[0].text.chars().count(), 300);
+        assert_eq!(state.feed.messages[0].id, 6);
+    }
+
+    #[test]
+    fn votes_rank_suggestions_and_credit_the_listener_after_natural_advance() {
+        let mut state = room_with_a_wave(0);
+        state.members.get_mut(&3).unwrap().name = "Ника".into();
+        state.apply(action(RoomAction::Suggest { track: track("a", 9000) }), 1, 0).unwrap();
+        state.apply(action(RoomAction::Suggest { track: track("b", 9000) }), 3, 0).unwrap();
+        let vote = action(RoomAction::Support { id: 2, on: true });
+        state.apply(vote.clone(), 2, 0).unwrap();
+        state.apply(vote, 2, 0).unwrap();
+        assert_eq!(state.feed.suggestions[0].votes, [3, 2]);
+        assert!(state.advance_if_ended(10000));
+        assert_eq!(ids(&state), ["1", "b", "2"]);
+        assert_eq!(state.feed.history[0].name, "Ника");
+        assert_eq!(state.feed.suggestions.len(), 1);
+        state.apply(Command::Next, 2, 11000).unwrap();
+        assert_eq!(ids(&state), ["1", "b", "a", "2"]);
+        assert!(state.feed.suggestions.is_empty());
+    }
+
+    #[test]
+    fn locked_playback_is_checked_on_the_relay() {
+        let mut state = room_with_a_wave(0);
+        let lock = action(RoomAction::Lock { on: true });
+        assert_eq!(state.apply(lock.clone(), 2, 0), Err("not_admin"));
+        state.apply(lock, 1, 0).unwrap();
+        for cmd in [Command::Next, Command::Pause, Command::Seek { position_ms: 10 },
+            Command::SetQueue { tracks: vec![track("other", 100)], start: 0 },
+            Command::VoteSkip { round: state.round, vote: true }] {
+            assert_eq!(state.apply(cmd, 3, 0), Err("locked"));
+        }
+        state.apply(action(RoomAction::Suggest { track: track("x", 3000) }), 3, 0).unwrap();
+        assert_eq!(state.apply(action(RoomAction::Accept { id: 1 }), 3, 0), Err("not_admin"));
+        state.apply(Command::Next, 1, 0).unwrap();
+        assert_eq!(ids(&state), ["1", "2"]);
+        state.apply(action(RoomAction::Accept { id: 1 }), 1, 0).unwrap();
+        assert_eq!(state.queue[state.index].track_id, "x");
+    }
+
+    #[test]
+    fn returning_listener_gets_their_vote_back_only_in_the_same_round() {
+        let mut room = Room { state: room_with_a_wave(0), ..Default::default() };
+        let round = room.state.round;
+        room.state.apply(action(RoomAction::Like { round, on: true }), 3, 0).unwrap();
+        room.state.apply(Command::VoteSkip { round, vote: true }, 3, 0).unwrap();
+        room.keep_seat(3, 1);
+        room.state.member_left(3, 1);
+        room.state.member_joined(4, "guest".into(), Some(true));
+        room.restore_seat(4, "guest");
+        assert!(room.state.members[&4].social.vote);
+        assert!(room.state.members[&4].social.liked);
+        room.keep_seat(4, 2);
+        room.state.member_left(4, 2);
+        room.state.apply(Command::Next, 1, 3).unwrap();
+        room.state.member_joined(5, "guest".into(), Some(true));
+        room.restore_seat(5, "guest");
+        assert!(!room.state.members[&5].social.vote);
+        assert!(!room.state.members[&5].social.liked);
+        room.keep_seat(5, 5);
+        room.expire_seats(60_005);
+        assert!(room.returning.is_empty());
+    }
+
+    #[test]
+    fn only_admin_can_remove_a_peer_and_their_reconnect_is_declined() {
+        let mut room = Room { state: room_with_a_wave(0), ..Default::default() };
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        room.disconnect.insert(3, tx);
+        assert!(!room.remove_listener(2, 3, 0));
+        assert!(!room.remove_listener(1, 1, 0));
+        assert!(room.remove_listener(1, 3, 0));
+        assert!(rx.try_recv().is_ok());
+        assert!(room.removed.contains_key("guest"));
+        room.expire_seats(60_000);
+        assert!(room.removed.is_empty());
     }
 
     #[test]

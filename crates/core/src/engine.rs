@@ -155,6 +155,7 @@ pub enum Command {
     TogglePause,
     SeekTo(u64),
     SeekBy(i64),
+    Room { action: ymsync_proto::message::RoomAction },
     React { round: u64, reaction: Option<ymsync_proto::message::Reaction> },
     VoteSkip { round: u64, vote: bool },
     JoinMix { join: bool },
@@ -274,6 +275,7 @@ pub struct Snapshot {
     pub hosting: Option<String>,
     /// Everybody in the room, this listener included, in the order they came.
     pub listeners: Vec<Listener>,
+    pub feed: Option<ymsync_proto::message::RoomFeed>,
     /// What happens when a track ends — the room's setting, not this peer's.
     pub repeat: RepeatMode,
     /// Whether the room's upcoming tracks are shuffled.
@@ -474,6 +476,7 @@ pub async fn spawn(cfg: &Config, wiring: Wiring) -> Result<Handle> {
         share_port,
         hosting: hosting.clone(),
         listeners: Vec::new(),
+        feed: None,
         repeat: RepeatMode::Off,
         shuffle: false,
         waiting: false,
@@ -514,6 +517,7 @@ pub async fn spawn(cfg: &Config, wiring: Wiring) -> Result<Handle> {
         shares: Vec::new(),
         hot,
         roster: Vec::new(),
+        feed: None,
         name: cfg.display_name(),
         reported_barrier: None,
         share_port,
@@ -1022,6 +1026,7 @@ struct Engine {
     hot: crate::share::Hot,
     /// Who is in the room, as the relay last listed them.
     roster: Vec<RosterEntry>,
+    feed: Option<ymsync_proto::message::RoomFeed>,
     /// What the room calls this listener; a wave started here is signed with it.
     name: String,
     /// The last wait this peer said it was ready for, so it says so once.
@@ -1245,6 +1250,7 @@ impl Engine {
             }
 
             Command::HandWave { to } => self.ask(ymsync_proto::Command::HandStation { to }),
+            Command::Room { action } => self.ask(ymsync_proto::Command::Room { action }),
             Command::React { round, reaction } => self.ask(ymsync_proto::Command::React { round, reaction }),
             Command::VoteSkip { round, vote } => self.ask(ymsync_proto::Command::VoteSkip { round, vote }),
             Command::JoinMix { join } => self.ask(ymsync_proto::Command::JoinMix { join }),
@@ -2169,6 +2175,7 @@ impl Engine {
                     if let Some(social) = &mut entry.social && social.round != state.round {
                         social.round = state.round;
                         social.vote = false;
+                        social.liked = false;
                         social.reaction = None;
                     }
                 }
@@ -2258,7 +2265,8 @@ impl Engine {
 
             Event::TakeStation { id } => self.take_station(id),
 
-            Event::Roster { peers } => {
+            Event::Roster { peers, feed } => {
+                self.feed = feed;
                 self.roster = peers;
             }
 
@@ -2791,6 +2799,7 @@ impl Engine {
             on_lan: Arc::new(self.lan_ids()),
             share_port: self.share_port,
             hosting: self.hosting.clone(),
+            feed: self.feed.clone(),
             listeners: self
                 .roster
                 .iter()

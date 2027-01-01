@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { Crown, Waves } from "lucide-react";
+import { Crown, UserMinus, Waves } from "lucide-react";
 
 import { Button } from "@ui/components/ui/button";
 import { cn } from "@ui/lib/utils";
 import { itemIn, itemOut } from "@ui/lib/motion";
-import { command, type Listener, type RoomSnapshot } from "~/mod/features/yandex-sync";
+import { command, roomAction, type Listener, type RoomSnapshot } from "~/mod/features/yandex-sync";
 
 /** Цвет кружка — от имени, чтобы у каждого был свой и не менялся. */
 const AVATAR_COLORS = ["#1bd96a", "#4f9cff", "#e08325", "#c084fc", "#f67687", "#2dd4bf", "#facc15"];
@@ -43,6 +43,7 @@ function Badge({ children, tone = "plain" }: { children: string; tone?: "plain" 
 
 /** Что админ может сделать с участником: передать ему волну или свои права. */
 function AdminActions({ room, row }: { room: RoomSnapshot; row: Listener }) {
+  const [confirm, setConfirm] = useState(false);
   if (!room.admin || row.you) return null;
   const canHand = !!room.station && !row.feeds && row.plus !== false;
   return (
@@ -67,6 +68,12 @@ function AdminActions({ room, row }: { room: RoomSnapshot; row: Listener }) {
       >
         <Crown className="size-4" />
       </Button>
+      {room.feed && <Button variant="ghost" size={confirm ? "sm" : "icon-sm"}
+        title="Исключить из комнаты" aria-label={(confirm ? "Подтвердить исключение " : "Исключить ") + row.name}
+        onBlur={() => setConfirm(false)}
+        onClick={() => confirm ? roomAction({ kind: "remove", peer: row.peer }) : setConfirm(true)}>
+        {confirm ? "Исключить?" : <UserMinus className="size-4" />}
+      </Button>}
     </span>
   );
 }

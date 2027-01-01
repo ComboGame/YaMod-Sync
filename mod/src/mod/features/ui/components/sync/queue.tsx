@@ -2,17 +2,17 @@ import { memo, useEffect, useRef } from "react";
 import { AudioLines } from "lucide-react";
 
 import { cn } from "@ui/lib/utils";
-import { command, waveOwner, type RoomSnapshot } from "~/mod/features/yandex-sync";
+import { command, locked, waveOwner, type RoomSnapshot } from "~/mod/features/yandex-sync";
 import { coverUrl, formatTime } from "./now-playing";
 
 /** Очередь комнаты: что играет, что дальше. Клик ставит трек всей комнате. */
 export const QueueList = memo(function QueueList({ room }: { room: RoomSnapshot }) {
-  const owner = waveOwner(room);
+  const owner = locked(room) ? "ведущий" : waveOwner(room);
   const current = useRef<HTMLLIElement>(null);
 
   // Играющий трек — в поле зрения, когда очередь открыли или она сдвинулась.
   useEffect(() => {
-    current.current?.scrollIntoView({ block: "nearest" });
+    if (!room.feed?.suggestions.length && room.index > 2) current.current?.scrollIntoView({ block: "nearest" });
   }, [room.index, room.queue_revision]);
 
   return (
@@ -54,4 +54,4 @@ export const QueueList = memo(function QueueList({ room }: { room: RoomSnapshot 
     </ol>
   );
 }, (a, b) => a.room.queue === b.room.queue && a.room.index === b.room.index &&
-    a.room.queue_revision === b.room.queue_revision && waveOwner(a.room) === waveOwner(b.room));
+    locked(a.room) === locked(b.room) && a.room.queue_revision === b.room.queue_revision && waveOwner(a.room) === waveOwner(b.room));

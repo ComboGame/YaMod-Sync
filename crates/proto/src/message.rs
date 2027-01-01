@@ -66,6 +66,55 @@ pub struct Social {
     pub reaction: Option<Reaction>,
     pub vote: bool,
     pub mix: bool,
+    #[serde(default)]
+    pub liked: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RoomAction {
+    Chat { text: String },
+    Suggest { track: TrackRef },
+    Support { id: u64, on: bool },
+    Accept { id: u64 },
+    Dismiss { id: u64 },
+    Like { round: u64, on: bool },
+    Lock { on: bool },
+    Remove { peer: u64 },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatLine {
+    pub id: u64,
+    pub peer: u64,
+    pub name: String,
+    pub text: String,
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Suggestion {
+    pub id: u64,
+    pub name: String,
+    pub track: TrackRef,
+    pub votes: Vec<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Played {
+    pub round: u64,
+    pub title: String,
+    pub artist: String,
+    pub name: String,
+    pub likes: Vec<String>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomFeed {
+    pub locked: bool,
+    pub messages: Vec<ChatLine>,
+    pub suggestions: Vec<Suggestion>,
+    pub history: Vec<Played>,
 }
 
 /// One listener, as the room's list of them shows it.
@@ -243,6 +292,7 @@ pub enum Command {
     /// Turns shuffling of the upcoming tracks on or off, for the whole room.
     SetShuffle { on: bool },
     PlayIndex { index: usize },
+    Room { action: RoomAction },
     React { round: u64, reaction: Option<Reaction> },
     VoteSkip { round: u64, vote: bool },
     JoinMix { join: bool },
@@ -341,6 +391,8 @@ pub enum ServerMsg {
     /// Everybody in the room, by name. Broadcast whenever somebody joins, leaves
     /// or renames themselves.
     Roster {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        feed: Option<RoomFeed>,
         peers: Vec<RosterEntry>,
     },
     /// Reply to [`ClientMsg::TimeReq`]: `c0` echoed, `s` is the relay's wall
@@ -420,6 +472,7 @@ pub enum Event {
     },
     /// Who is in the room.
     Roster {
+        feed: Option<RoomFeed>,
         peers: Vec<RosterEntry>,
     },
     Error {
@@ -533,6 +586,7 @@ mod tests {
         assert_eq!(station, r#"{"t":"station","id":null,"yours":false}"#);
 
         let roster = serde_json::to_string(&ServerMsg::Roster {
+            feed: None,
             peers: vec![RosterEntry {
                 peer: 1,
                 name: "a".into(),

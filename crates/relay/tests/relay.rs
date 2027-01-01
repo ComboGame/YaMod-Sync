@@ -224,7 +224,7 @@ async fn a_valid_client_is_welcomed() {
 /// The next list of names this socket is told, skipping everything else.
 async fn recv_roster(ws: &mut Ws) -> Vec<(u64, String)> {
     loop {
-        if let ServerMsg::Roster { peers } = recv_any(ws).await {
+        if let ServerMsg::Roster { peers, .. } = recv_any(ws).await {
             return peers.into_iter().map(|entry| (entry.peer, entry.name)).collect();
         }
     }
@@ -1012,7 +1012,7 @@ async fn a_handed_wave_reaches_its_new_feeder() {
     }
     // The room's list now shows who feeds it.
     loop {
-        if let ServerMsg::Roster { peers } = recv_any(&mut admin).await
+        if let ServerMsg::Roster { peers, .. } = recv_any(&mut admin).await
             && peers.iter().any(|p| p.feeds && p.peer == guest_id)
         {
             assert!(peers.iter().any(|p| p.admin && p.name == "admin"));

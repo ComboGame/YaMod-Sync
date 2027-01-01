@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { AudioLines, Heart, Pause, Play, SkipBack, SkipForward, SlidersHorizontal, UserPlus, Users, Waves } from "lucide-react";
 import { Button } from "@ui/components/ui/button";
+import { ReactionBurst } from "@ui/components/sync/track-actions";
 import { Avatar } from "@ui/components/sync/listeners";
 import { coverUrl, formatTime, SyncDot, syncState } from "@ui/components/sync/now-playing";
 import { useSync } from "@ui/hooks/use-sync";
 import { ShadowPortal } from "@ui/lib/shadow";
-import { canStartWave, command, parseStation, type RoomSnapshot } from "~/mod/features/yandex-sync";
+import { canStartWave, locked, command, parseStation, type RoomSnapshot } from "~/mod/features/yandex-sync";
 import { currentStreamFormat, player, seek as seekLocal, snapshot, trackFromMeta } from "~/mod/features/yandex-sync/sonata";
 import { setShell, useShell } from "./shell-state";
 import { WaveArt } from "./wave-art";
@@ -62,8 +63,11 @@ function WavePlayer({ room }: { room: RoomSnapshot | null }) {
   return (
     <footer className="ymx-player">
       <button onClick={native} title="Открыть плеер и режимы" className="flex min-w-0 cursor-pointer items-center gap-3 text-left">
+        <span className="relative size-12 shrink-0">
         {cover ? <img className="size-12 rounded-md object-cover" alt="" src={cover} /> :
           <span className="grid size-12 shrink-0 place-items-center rounded-md bg-surface-4 text-brand"><AudioLines /></span>}
+        {room && <ReactionBurst room={room} />}
+        </span>
         <span className="min-w-0">
           <strong className="block truncate text-sm font-semibold text-strong">{track?.title || (room ? "Нет треков" : "Моя волна")}</strong>
           <span className="block truncate text-xs text-muted-foreground">{track?.artist || "Плеер и режимы"}</span>
@@ -75,18 +79,18 @@ function WavePlayer({ room }: { room: RoomSnapshot | null }) {
         </Button>
       )}
       <div className="flex shrink-0 items-center gap-1">
-        <Button size="icon-sm" variant="ghost" aria-label="Предыдущий трек" disabled={!track}
+        <Button size="icon-sm" variant="ghost" aria-label="Предыдущий трек" disabled={!track || locked(room)}
           onClick={() => room ? command({ c: "prev" }) : nativeAction("PREVIOUS_TRACK_BUTTON", "MOBILE_PREVIOUS_TRACK_BUTTON")}><SkipBack /></Button>
-        <Button className="rounded-full" size="icon" aria-label={playing ? "Пауза" : "Играть"} disabled={!!room && !track} onClick={toggle}>
+        <Button className="rounded-full" size="icon" aria-label={playing ? "Пауза" : "Играть"} disabled={locked(room) || (!!room && !track)} onClick={toggle}>
           {playing ? <Pause /> : <Play />}
         </Button>
-        <Button size="icon-sm" variant="ghost" aria-label="Следующий трек" disabled={!track}
+        <Button size="icon-sm" variant="ghost" aria-label="Следующий трек" disabled={!track || locked(room)}
           onClick={() => room ? command({ c: "next" }) : nativeAction("NEXT_TRACK_BUTTON", "MOBILE_NEXT_TRACK_BUTTON")}><SkipForward /></Button>
       </div>
       {duration > 0 && (
         <div className="ymx-progress">
           <span>{formatTime(seek ?? position)}</span>
-          <input aria-label={room ? "Позиция для всех" : "Позиция трека"} type="range" min={0} max={duration} step={1000} value={seek ?? position}
+          <input disabled={locked(room)} aria-label={room ? "Позиция для всех" : "Позиция трека"} type="range" min={0} max={duration} step={1000} value={seek ?? position}
               onChange={(e) => setSeek(e.currentTarget.valueAsNumber)}
               onPointerUp={(e) => commit(e.currentTarget.valueAsNumber)} onPointerCancel={() => setSeek(null)}
               onKeyUp={(e) => { if (seek != null) commit(e.currentTarget.valueAsNumber); }} onBlur={() => setSeek(null)} />

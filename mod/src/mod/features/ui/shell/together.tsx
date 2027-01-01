@@ -4,6 +4,7 @@ import { Button } from "@ui/components/ui/button";
 import { JoinForm } from "@ui/components/sync/join-form";
 import { ListenerList } from "@ui/components/sync/listeners";
 import { QueueList } from "@ui/components/sync/queue";
+import { Access, RoomChat, History, Suggestions } from "@ui/components/sync/room-feed";
 import { TrackActions } from "@ui/components/sync/track-actions";
 import { WaveCard } from "@ui/components/sync/wave-card";
 import { SyncDot, syncState } from "@ui/components/sync/now-playing";
@@ -20,6 +21,12 @@ function Connected({ sync }: { sync: SyncState }) {
   const details = sync.quick ? sync.link : roomDetails(room.hosting || sync.server, sync.roomName);
   const status = syncState(room);
   const notice = sync.activity || room.notice;
+  const last = room.feed?.messages.at(-1)?.id ?? 0;
+  const [read, setRead] = useState(last);
+  useEffect(() => { if (shell.tab === "chat") setRead(last); }, [shell.tab, last]);
+  const tabs = room.feed ? (["queue", "people", "wave", "chat", "history"] as const) : (["queue", "people", "wave"] as const);
+  const title = { queue: "Очередь", people: "Люди", wave: "Волна", chat: "Чат", history: "История" };
+  const tab = !room.feed && (shell.tab === "chat" || shell.tab === "history") ? "queue" : shell.tab;
   useEffect(() => {
     if (!copied) return;
     const timeout = window.setTimeout(() => setCopied(null), 2600);
@@ -74,18 +81,22 @@ function Connected({ sync }: { sync: SyncState }) {
       )}
       </>}
       {room.track && <TrackActions room={room} />}
-      <div className="flex gap-5 border-b border-surface-5">
-        {(["queue", "people", "wave"] as const).map((id) => (
-          <button key={id} aria-pressed={shell.tab === id} onClick={() => setShell({ tab: id })}
-            className="cursor-pointer border-b-2 border-transparent pb-2 text-[13px] font-semibold text-muted-foreground hover:text-strong aria-pressed:border-brand aria-pressed:text-strong">
-            {id === "queue" ? "Очередь" : id === "people" ? "Участники" : "Волна"}
+      <div className="flex shrink-0 flex-wrap justify-between gap-1 border-b border-surface-5">
+        {tabs.map((id) => (
+          <button key={id} aria-pressed={tab === id} onClick={() => setShell({ tab: id })}
+            className="relative cursor-pointer border-b-2 border-transparent pb-2 text-xs font-semibold text-muted-foreground hover:text-strong aria-pressed:border-brand aria-pressed:text-strong">
+            {id === "people" && !room.feed ? "Участники" : title[id]}
+            {id === "chat" && last > read && <span aria-label="Новые сообщения" className="absolute -top-1 -right-1 size-1.5 rounded-full bg-brand" />}
           </button>
         ))}
       </div>
-      <div className="min-h-32 flex-1 overflow-y-auto overscroll-contain" key={shell.tab}>
-        {shell.tab === "queue" && (room.queue.length ? <QueueList room={room} /> :
+      <div className="min-h-32 flex-1 overflow-y-auto overscroll-contain" inert={sync.session !== "connected"} key={tab}>
+        {tab === "queue" && room.feed && <Suggestions room={room} />}
+        {tab === "queue" && (room.queue.length ? <QueueList room={room} /> :
           <p className="text-sm">Включите трек или альбом в приложении или запустите «Мою волну» на вкладке «Волна».</p>)}
-        {shell.tab === "people" && <ListenerList room={room} compact />}
+        {tab === "people" && <>{room.feed && <Access room={room} />}<ListenerList room={room} compact /></>}
+        {tab === "chat" && <RoomChat room={room} />}
+        {tab === "history" && <History room={room} />}
         {shell.tab === "wave" && <WaveCard room={room} />}
       </div>
       {notice && <p role="status" className="text-[13px] text-muted-foreground">{notice}</p>}

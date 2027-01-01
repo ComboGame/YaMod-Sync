@@ -4,7 +4,7 @@ import { Undo2, Waves } from "lucide-react";
 import { Button } from "@ui/components/ui/button";
 import { Card } from "@ui/components/ui/setting-row";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui/components/ui/select";
-import { canStartWave, command, isPlainWave, parseStation, type RoomSnapshot } from "~/mod/features/yandex-sync";
+import { canStartWave, command, locked, isPlainWave, parseStation, type RoomSnapshot } from "~/mod/features/yandex-sync";
 
 /** Кому можно передать волну: всем в комнате, кроме того, кто её уже ведёт, и тех, у кого нет Плюса. */
 function HandOver({ room }: { room: RoomSnapshot }) {
@@ -49,7 +49,7 @@ export function WaveCard({ room }: { room: RoomSnapshot }) {
           <div className="min-w-0">
             <h3 className="text-strong text-[15px] font-bold">Волна для всех</h3>
             <p className="text-muted-foreground mt-0.5 text-[13px] leading-snug">
-              {canStart
+              {locked(room) ? "Волну может включить ведущий." : canStart
                 ? "Треки подбираются для вашего аккаунта и играют у всех. Пресеты волны в приложении тоже работают."
                 : "Волну включает участник с Плюсом. Вы услышите треки, доступные вашему аккаунту."}
             </p>
@@ -94,14 +94,14 @@ export function WaveCard({ room }: { room: RoomSnapshot }) {
               : "Нужны ведущий и хотя бы ещё один участник с Плюсом. Треки подбираются с ваших аккаунтов."}
           </p>
           {pickers.length > 0 && <p className="mt-1 break-words text-xs">{pickers.map((l) => l.you ? "Вы" : l.name || "Слушатель").join(" · ")}</p>}
-          {canStart && <Button variant="secondary" className="mt-2 w-full" aria-pressed={me.mix}
+          {(canStart || me.mix) && <Button variant="secondary" className="mt-2 w-full" aria-pressed={me.mix}
             onClick={() => command({ c: "join_mix", join: !me.mix })}>
             {me.mix ? "Выйти из чередования" : "Участвовать в подборе"}
           </Button>}
         </div>
       )}
 
-      {room.station_unfed ? (
+      {locked(room) ? <p className="mt-3 text-xs">Плеером управляет ведущий.</p> : room.station_unfed ? (
         <>
           <p className="text-foreground mt-3 text-[13px] leading-snug">
             Включивший волну вышел. Очередь доиграет, новых треков не будет.
