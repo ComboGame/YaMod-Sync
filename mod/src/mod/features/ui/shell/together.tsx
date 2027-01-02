@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, Copy, LoaderCircle, LogOut, UserPlus, X } from "lucide-react";
 import { Button } from "@ui/components/ui/button";
+import { resetRoomDraft } from "@ui/components/sync/directory";
 import { JoinForm } from "@ui/components/sync/join-form";
 import { ListenerList } from "@ui/components/sync/listeners";
 import { QueueList } from "@ui/components/sync/queue";
@@ -19,6 +20,9 @@ import { roomDetails } from "./room-details";
 
 function Connected({ sync }: { sync: SyncState }) {
   const room = sync.room!;
+  useEffect(() => {
+    if (sync.quick === "host" && sync.link) resetRoomDraft();
+  }, [sync.quick, sync.link]);
   const shell = useShell();
   const [playlist, setPlaylist] = useState(false);
   const [stats, setStats] = useState(false);
@@ -40,6 +44,7 @@ function Connected({ sync }: { sync: SyncState }) {
     const timeout = window.setTimeout(() => setCopied(null), 2600);
     return () => clearTimeout(timeout);
   }, [copied]);
+  useEffect(() => setCopied(null), [sync.link]);
   async function copy() {
     if (!details) return;
     try {
@@ -57,16 +62,18 @@ function Connected({ sync }: { sync: SyncState }) {
       </div>
       {!focused && (sync.quick ? (
         <div className="flex flex-col gap-2">
+          <p className="text-muted-foreground text-xs select-text">Cloudflare · {sync.directory ?? (sync.quick === "host" ? "Ссылка для приглашения" : "В комнате")}</p>
           {sync.link ? <>
             <Button onClick={copy} disabled={sync.session !== "connected"}>
               {copied === "ok" ? <Check /> : <Copy />} {copied === "ok" ? "Ссылка скопирована" : "Скопировать ссылку"}
             </Button>
             {copied === "failed" && <p role="alert" className="break-all select-text text-xs">{sync.link}</p>}
             <p className="text-muted-foreground text-xs leading-snug">
-              Любой со ссылкой может войти. {sync.quick === "host" ? "При выходе вы закроете комнату для всех." : "Ссылка действует, пока создатель в комнате."}
+              {sync.link.includes("#p.") ? "Для входа нужен пароль." : "Любой со ссылкой может войти."} {sync.quick === "host" ? "При выходе вы закроете комнату для всех." : "Ссылка действует, пока создатель в комнате."}
             </p>
-          </> : <p role="status" className="flex items-center gap-2 text-sm">
-            <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" /> Готовим ссылку Cloudflare…
+            {sync.quick === "host" && <Button size="sm" variant="ghost" onClick={() => void window.yandexMusicMod.sync.rotate()}>Отозвать и обновить ссылку</Button>}
+          </> : sync.quick === "guest" ? null : <p role="status" className="flex flex-wrap items-center gap-2 text-sm">
+            <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" /> Готовим ссылку Cloudflare…<Button size="sm" variant="ghost" onClick={() => void disconnect()}>Отмена</Button>
           </p>}
         </div>
       ) : <>

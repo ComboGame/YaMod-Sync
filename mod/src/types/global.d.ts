@@ -23,10 +23,12 @@ declare global {
         stop: () => Promise<{ ok: boolean }>;
         state: () => Promise<{
           status: { state: string; error?: string };
-          room: { room: string; relay: string; host: boolean; quick?: boolean; link?: string } | null;
+          room: { room: string; relay: string; host: boolean; quick?: boolean; directory?: string; link?: string } | null;
           pending?: string | null;
         }>;
         resume: () => Promise<{ ok: boolean }>;
+        browse: (query: string | string[]) => Promise<{ rooms?: import("../mod/main/directory").Card[]; error?: string }>;
+        rotate: () => Promise<void>;
         rooms: (
           relay: string,
           password: string,

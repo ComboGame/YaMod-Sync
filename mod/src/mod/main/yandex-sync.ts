@@ -11,7 +11,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
-import { fromCommandLine, parseInvitation, QUICK_ROOM } from "../invitation";
+import { browse, publication, validCard, type CreateRoom } from "./directory";
+import { directoryRelay, fromCommandLine, parseInvitation, QUICK_ROOM } from "../invitation";
 import { startTunnel } from "./quick-tunnel";
 import { readSettings, writeSetting } from "./storage";
 
@@ -96,13 +97,16 @@ let bridge: ChildProcessWithoutNullStreams | null = null;
  * без этого считало бы, что вы не в комнате.
  */
 let lastStatus: { state: string; error?: string } = { state: "stopped" };
-let lastRoom: { room: string; relay: string; host: boolean; link?: string; quick: boolean } | null = null;
+let recent: { id: string; title: string } | undefined;
+let lastRoom: { directory?: string; room: string; relay: string; host: boolean; link?: string; quick: boolean } | null = null;
 let pending: string | null = null;
-let tunnel: { id: string; password: string; assets: string; close?: () => void } | null = null;
+let tunnel: { listing?: ReturnType<typeof publication>; protected: boolean; id: string; password: string; assets: string; close?: () => void } | null = null;
 let joinTimer: ReturnType<typeof setTimeout> | undefined;
 
 function clearSession() {
   clearTimeout(joinTimer);
+  recent = undefined;
+  tunnel?.listing?.close();
   tunnel?.close?.();
   tunnel = null;
   lastRoom = null;
@@ -124,7 +128,9 @@ function openTunnel(id: string, port: number) {
   clearTimeout(joinTimer);
   active.close = startTunnel(active.assets, port, active.password, (link) => {
     if (tunnel !== active || !lastRoom) return;
+    if (active.protected) link = link.replace("#", "#p.");
     lastRoom.link = link;
+    active.listing?.start(new URL(link).hostname);
     broadcast({ t: "quick_link", link });
   }, (error) => {
     if (tunnel === active) stopSession(error);
@@ -173,7 +179,19 @@ function ensureBridge(): ChildProcessWithoutNullStreams {
       const message = JSON.parse(line);
       if (!lastRoom) return;
       if (message?.t === "tunnel") return openTunnel(message.id, message.port);
+      if (message?.t === "snapshot") tunnel?.listing?.snapshot(message.snapshot);
       if (message?.t === "status") {
+        if (message.state === "connected" && recent) {
+          const key = "sync/recent";
+          const saved = readSettings()[key];
+          const previous = Array.isArray(saved) ? saved.filter(r => r?.id !== recent?.id) : [];
+          writeSetting(key, [recent, ...previous].slice(0, 20));
+          recent = undefined;
+        }
+        if (lastRoom.quick && !tunnel && message.state === "reconnecting" && /\((full|unauthorized|bad_room)\)/.test(message.error)) {
+          stopSession(message.error.includes("(full)") ? "Комната заполнена." : "Неверный пароль или приглашение устарело.");
+          return;
+        }
         // A previous session may finish shutting down after the next start.
         if (message.state === "stopped") return;
         if (message.state === "reconnecting" && message.error?.includes("(removed)")) {
@@ -198,7 +216,7 @@ function ensureBridge(): ChildProcessWithoutNullStreams {
       console.warn("[YandexSync] не удалось обработать сообщение моста");
     }
   });
-  readline.createInterface({ input: child.stderr }).on("line", (line) => console.log("[ymsync-bridge]", line));
+  readline.createInterface({ input: child.stderr }).on("line", (line) => tunnel || lastRoom?.quick ? undefined : console.log("[ymsync-bridge]", line));
 
   child.on("exit", (code, signal) => {
     if (bridge !== child) return;
@@ -242,34 +260,69 @@ export function setupYandexSync() {
     if (inRoom) window.webContents.setBackgroundThrottling(false);
   });
 
+  ipcMain.handle("yandexSync.browse", (_, query) => browse(query));
+  ipcMain.handle("yandexSync.rotate", () => {
+    if (!tunnel || !lastRoom?.link) return;
+    const invitation = crypto.randomBytes(24).toString("base64url");
+    if (!send({ t: "access", id: tunnel.id, invitation })) return;
+    tunnel.password = invitation;
+    lastRoom.link = lastRoom.link.split("#")[0] + "#" + (tunnel.protected ? "p." : "") + invitation;
+    broadcast({ t: "quick_link", link: lastRoom.link });
+  });
+
   ipcMain.handle("yandexSync.start", (_event, config: Record<string, unknown>) => {
     if (lastRoom) return { ok: false, error: "Сначала выйдите из текущей комнаты." };
     const host = config.quick === "host";
     const guest = config.quick === "guest" && typeof config.link === "string" ? parseInvitation(config.link) : null;
-    if (config.quick && !host && !guest) return { ok: false, error: "Неверная ссылка." };
+    const card = config.quick === "guest" && !guest && validCard(config.card) ? config.card : undefined;
+    const options = config.create as CreateRoom | undefined;
+    const pass = typeof config.pass === "string" ? config.pass.trim() : "";
+    const name = String(config.name ?? "").trim() || (host ? "Создатель" : "Гость");
+    if (host && options && (!["auto", "cloudflare"].includes(options.provider) ||
+        !["hidden", "public", "password"].includes(options.access) ||
+        !options.title?.trim() || options.title.length > 48 || !Number.isInteger(options.capacity) ||
+        options.capacity < 2 || options.capacity > 20 || (options.access === "password" && (pass.length < 8 || pass.length > 64)))) {
+      return { ok: false, error: "Проверьте название, лимит и пароль комнаты." };
+    }
+    if (config.quick && !host && !guest && !card) return { ok: false, error: "Неверная ссылка." };
     try {
       const child = ensureBridge();
       if (host) tunnel = {
         id: crypto.randomUUID(),
         password: crypto.randomBytes(24).toString("base64url"),
         assets: path.dirname(child.spawnfile),
+        protected: options?.access === "password",
+        listing: options && options.access !== "hidden" ? publication(options, name, (directory, live) => {
+          if (!lastRoom || !tunnel) return;
+          if (live) send({ t: "access", id: tunnel.id });
+          lastRoom.directory = directory;
+          broadcast({ t: "directory", directory });
+        }) : undefined,
       };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
     // Кэш ядра (сайдкары треков, «Мне нравится») — в профиле приложения.
     const dataDir = path.join(app.getPath("userData"), "ymsync");
-    const quick = host || !!guest;
+    const quick = host || !!guest || !!card;
     const room = quick ? QUICK_ROOM : String(config.room ?? "");
-    const relay = guest?.relay ?? (host ? "" : String(config.relay ?? ""));
+    const relay = card ? directoryRelay(card.host)! : guest?.relay ?? (host ? "" : String(config.relay ?? ""));
     lastStart = { t: "start", config: {
       room, relay, name: String(config.name ?? "").trim() || (quick ? (host ? "Создатель" : "Гость") : ""),
-      password: tunnel?.password ?? guest?.password ?? config.password,
+      password: host ? crypto.randomBytes(32).toString("hex") : quick
+        ? (card?.id ?? guest!.password) + (card?.locked || guest?.link.includes("#p.") ? ":" + pass : "")
+        : config.password,
+      access: tunnel ? {
+        invitation: tunnel.password, directory: tunnel.listing?.id,
+        password: tunnel.protected ? pass : "", limit: options?.capacity ?? 20, locked: options?.control === true,
+      } : undefined,
       host: !quick && config.host === true, host_port: quick ? 0 : config.host_port,
       advertise: quick ? "" : config.advertise, tunnel_id: tunnel?.id,
-      yandex_token: config.yandex_token, client_id: quick ? crypto.randomUUID() : clientId(), data_dir: dataDir,
+      yandex_token: config.yandex_token, client_id: !quick ? clientId() : host ? crypto.randomUUID()
+        : crypto.createHmac("sha256", clientId()).update(relay).digest("hex"), data_dir: dataDir,
     }};
-    lastRoom = { room, relay, host: quick ? host : config.host === true, quick, link: guest?.link };
+    if (card) recent = { id: card.id, title: card.title };
+    lastRoom = { room: card?.title ?? (host ? options?.title : undefined) ?? room, relay, host: quick ? host : config.host === true, quick, link: guest?.link };
     lastStatus = { state: "connecting" };
     if (!send(lastStart)) {
       clearSession();

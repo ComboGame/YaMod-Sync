@@ -22,6 +22,8 @@ if (window === window.top && window.location.protocol === "music-application:") 
       stop: () => electron.ipcRenderer.invoke("yandexSync.stop"),
       state: () => electron.ipcRenderer.invoke("yandexSync.state"),
       resume: () => electron.ipcRenderer.invoke("yandexSync.resume"),
+      browse: (query: string | string[]) => electron.ipcRenderer.invoke("yandexSync.browse", query),
+      rotate: () => electron.ipcRenderer.invoke("yandexSync.rotate"),
       rooms: (relay: string, password: string) => electron.ipcRenderer.invoke("yandexSync.rooms", relay, password),
       command: (command: unknown) => electron.ipcRenderer.send("yandexSync.command", command),
       reportPlayer: (state: unknown) => electron.ipcRenderer.send("yandexSync.player", state),

@@ -21,7 +21,7 @@ p{margin:0;color:#b1b5b3}a{color:inherit}#open{display:block;color:#101112;backg
 <footer><a href="https://github.com/ComboGame/YandexMusicX-Desktop/releases/latest" rel="noreferrer">Скачать для Windows</a> · нужна версия 1.4.0 или новее</footer></main>
 <script>
 const button = document.getElementById("open");
-if (/^#[A-Za-z0-9_-]{32}$/.test(location.hash)) {
+if (/^#(?:p[.])?[A-Za-z0-9_-]{32}$/.test(location.hash)) {
   button.href = "${INVITE_SCHEME}://join/" + location.hostname + location.hash;
   button.hidden = false;
 } else document.getElementById("info").textContent = "В ссылке нет ключа комнаты. Попросите друга прислать полную ссылку.";
@@ -76,12 +76,16 @@ export function startTunnel(assets: string, port: number, password: string,
   let link = "";
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let ready = false;
+  let stage = "запуск";
+  const cancel = new AbortController();
+  let probe: WebSocket | undefined;
   let checking = false;
-  const timer = setTimeout(() => fail(checking ? "Не удалось открыть ссылку Cloudflare. Проверьте сеть или выберите свой сервер." :
-    "Cloudflare не ответил. Проверьте сеть или выберите свой сервер."), 75000);
+  const timer = setTimeout(() => fail(`Cloudflare · ${stage}. Повторите попытку или выберите свой сервер.`), 75000);
   function close() {
     if (closed) return;
     closed = true;
+    cancel.abort();
+    probe?.close();
     clearTimeout(timer);
     clearTimeout(retryTimer);
     gateway.close();
@@ -99,10 +103,29 @@ export function startTunnel(assets: string, port: number, password: string,
       await new Promise((resolve) => setTimeout(resolve, 3000));
       if (closed || child !== proc) return;
       try {
+        stage = "HTTP /join";
         const response = await fetch(link.split("#")[0]!, {
-          redirect: "error", signal: AbortSignal.timeout(5000), credentials: "omit",
+          redirect: "error", signal: AbortSignal.any([cancel.signal, AbortSignal.timeout(5000)]), credentials: "omit",
         });
         if (response.ok && (await response.text()).includes(INVITE_SCHEME + "://join/")) {
+          if (closed || child !== proc) return;
+          stage = "WebSocket /sync";
+          await new Promise<void>((resolve, reject) => {
+            const ws = probe = new WebSocket(parseInvitation(link)!.relay);
+            const timeout = setTimeout(() => { ws.close(); reject(); }, 5000);
+            // Check the relay behind the upgrade without joining or requesting any private data.
+            ws.onopen = () => ws.send(JSON.stringify({ t: "list_rooms", protocol: 6, token: "" }));
+            ws.onmessage = event => {
+              clearTimeout(timeout);
+              ws.close();
+              try {
+                const reply = JSON.parse(String(event.data));
+                if (reply.t === "error" && reply.code === "unauthorized") return resolve();
+              } catch {}
+              reject();
+            };
+            ws.onerror = ws.onclose = () => { clearTimeout(timeout); reject(); };
+          });
           if (closed || child !== proc) return;
           clearTimeout(retryTimer);
           ready = true;
@@ -111,8 +134,11 @@ export function startTunnel(assets: string, port: number, password: string,
           return;
         }
         await response.body?.cancel();
-      } catch {
-        // The global timeout bounds retries, including transient DNS errors.
+      } catch (error: any) {
+        if (closed || child !== proc) return;
+        const code = error?.cause?.code ?? "";
+        if (/ENOTFOUND|EAI_AGAIN/.test(code)) stage = "DNS";
+        if (/TLS|CERT|SSL/.test(code)) stage = "TLS";
       }
     }
   }
@@ -142,6 +168,7 @@ export function startTunnel(assets: string, port: number, password: string,
     function retry() {
       if (closed || ready || child !== proc) return;
       clearTimeout(retryTimer);
+      probe?.close();
       child = undefined;
       proc.kill();
       launch(true);
@@ -151,7 +178,7 @@ export function startTunnel(assets: string, port: number, password: string,
     proc.once("exit", () => {
       if (closed || child !== proc) return;
       if (!ready && !http2) return retry();
-      fail(ready ? "Туннель закрылся. Создайте комнату заново." :
+      fail(ready ? "Туннель Cloudflare закрылся. Создайте комнату заново и отправьте новую ссылку. Всем нужно переподключиться." :
         "Cloudflare не создал туннель после двух попыток. Проверьте подключение и повторите попытку.");
     });
     function line(text: string) {

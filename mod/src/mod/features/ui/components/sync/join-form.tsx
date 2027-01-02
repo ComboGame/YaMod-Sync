@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { ChevronDown, Link2, LoaderCircle, Eye, EyeOff, Plus, RefreshCw, Users, Waves } from "lucide-react";
+import { ChevronDown, LoaderCircle, Eye, EyeOff, Plus, RefreshCw, Users, Waves } from "lucide-react";
 
-import { parseInvitation, QUICK_ROOM } from "~/mod/invitation";
+import { Directory } from "./directory";
+import { directoryRelay, parseInvitation, QUICK_ROOM } from "~/mod/invitation";
 import { setShell } from "@ui/shell/shell-state";
 import { Button } from "@ui/components/ui/button";
 import { Input } from "@ui/components/ui/input";
@@ -106,23 +107,19 @@ export function JoinForm({ compact = false }: { compact?: boolean } = {}) {
   const [fresh, setFresh] = useState("");
   const lookup = useRef(0);
   const [manual, setManual] = useState(false);
-  const [link, setLink] = useState(sync.pending ?? "");
-  const invite = parseInvitation(link);
-  useEffect(() => {
-    if (sync.pending) {
-      setLink(sync.pending);
-      setManual(false);
-    }
-  }, [sync.pending]);
-  function quick(mode: "host" | "guest") {
-    if (busy || (mode === "guest" && !invite)) return;
+  useEffect(() => { if (sync.pending) setManual(false); }, [sync.pending]);
+  const quick: React.ComponentProps<typeof Directory>["start"] = (target, pass) => {
+    if (busy) return;
+    const invite = typeof target === "string" ? parseInvitation(target) : null;
+    const create = typeof target !== "string" && "access" in target ? target : undefined;
+    const card = typeof target !== "string" && "id" in target ? target : undefined;
     setShell({ settings: null, together: true, invite: false });
     void connect({
-      ...SYNC_DEFAULTS, room: QUICK_ROOM, name: config.name.trim(), quick: mode,
-      host: mode === "host", link: mode === "guest" ? invite!.link : undefined,
-      relay: mode === "guest" ? invite!.relay : "",
+      ...SYNC_DEFAULTS, room: create?.title ?? card?.title ?? QUICK_ROOM, name: config.name.trim(),
+      quick: create ? "host" : "guest", host: !!create, create, card, pass,
+      link: invite?.link, relay: card ? directoryRelay(card.host)! : invite?.relay ?? "",
     });
-  }
+  };
 
   useEffect(() => {
     void loadSyncConfig().then((saved) => {
@@ -193,29 +190,7 @@ export function JoinForm({ compact = false }: { compact?: boolean } = {}) {
         </Button>
       )}
       {!manual && !busy && <>
-        {!sync.pending && <div className="flex flex-col gap-2">
-          <Button size="lg" disabled={!loaded || !!link.trim()} onClick={() => quick("host")}>
-            <Plus /> Создать комнату
-          </Button>
-          <p className="text-muted-foreground text-xs leading-relaxed">
-            Cloudflare Tunnel · бета. Приложение создаст временную ссылку без настройки портов. При выходе комната закроется для всех.
-          </p>
-        </div>}
-        <form className="flex flex-col gap-2" onSubmit={(event) => { event.preventDefault(); quick("guest"); }}>
-          <Field label={sync.pending ? "Приглашение в комнату" : "Войти по ссылке"} htmlFor={ids.link}>
-            <Input id={ids.link} placeholder="Вставьте ссылку от друга" value={link} spellCheck={false} autoComplete="off"
-              aria-invalid={!!link.trim() && !invite}
-              onChange={(event) => { setLink(event.target.value); if (sync.pending) dismissInvite(); }} />
-          </Field>
-          {!!link.trim() && !invite && <p role="alert" className="text-destructive text-xs">Нужна полная ссылка с ключом после #.</p>}
-          {invite && <p className="text-muted-foreground break-all text-xs">Входите только по приглашению знакомых. Сервер — {new URL(invite.link).hostname}</p>}
-          <div className="flex gap-2">
-            <Button className="flex-1" variant={invite ? "default" : "secondary"} type="submit" disabled={!loaded || !invite}>
-              <Link2 /> Войти
-            </Button>
-            {!!link && <Button variant="ghost" type="button" onClick={() => { setLink(""); dismissInvite(); }}>Отмена</Button>}
-          </div>
-        </form>
+        <Directory retrying={!!sync.error?.includes("Cloudflare")} pending={sync.pending} clear={dismissInvite} start={quick} manual={() => setManual(true)} loaded={loaded} />
         <Field label="Ваше имя" hint="Можно оставить пустым" htmlFor={ids.name}>
           <Input id={ids.name} maxLength={32} value={config.name} onChange={(e) => update({ name: e.target.value })} />
         </Field>

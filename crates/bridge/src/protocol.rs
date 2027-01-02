@@ -14,6 +14,7 @@ pub enum Input {
     Start { config: StartConfig },
     /// Leave the room.
     Stop,
+    Access { id: String, invitation: Option<String> },
     /// Leave the room and exit.
     Quit,
     Command { command: UiCommand },
@@ -44,6 +45,8 @@ pub struct StartConfig {
     /// Correlates a local tunnel listener with its owner in Electron.
     #[serde(default)]
     pub tunnel_id: Option<String>,
+    #[serde(default)]
+    pub access: Option<TunnelAccess>,
     #[serde(default = "default_host_port")]
     pub host_port: u16,
     /// Address to give the others when hosting; empty means "work it out".
@@ -58,6 +61,15 @@ pub struct StartConfig {
     /// to answer for Yandex and see what the wave asks for.
     #[serde(default)]
     pub api_base: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct TunnelAccess {
+    pub invitation: String,
+    pub directory: Option<String>,
+    pub password: String,
+    pub limit: usize,
+    pub locked: bool,
 }
 
 fn default_host_port() -> u16 {

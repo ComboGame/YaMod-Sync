@@ -122,6 +122,7 @@ type WsRead = futures_util::stream::SplitStream<WsStream>;
 /// Dropping it stops listening and drops every connection, so a front end can
 /// tie hosting to the lifetime of a single value.
 pub struct Server {
+    gate: Option<Arc<GuestGate>>,
     local_addr: SocketAddr,
     shutdown: watch::Sender<bool>,
     accept: Option<JoinHandle<()>>,
@@ -132,6 +133,17 @@ pub struct Server {
 }
 
 impl Server {
+    pub fn update_access(&self, invitation: Option<String>) {
+        if let Some(gate) = &self.gate {
+            let mut a = gate.attempts.lock().unwrap();
+            if let Some(key) = invitation {
+                a.invitation = key;
+            } else {
+                a.published = Some(std::time::SystemTime::now());
+            }
+        }
+    }
+
     /// The address actually bound. Worth reading even when the caller named one:
     /// port 0 asks the OS to pick, which is how an embedded relay stays out of
     /// the way of whatever else is already on the machine.
@@ -236,7 +248,58 @@ pub async fn bind_opts(
     token: impl Into<String>,
     options: Options,
 ) -> Result<Server> {
-    bind_relay(bind_addr, token.into(), options, None).await
+    bind_relay(bind_addr, token.into(), options, None, None).await
+}
+
+/// Internet guests never receive the host token or a LAN sharing capability.
+pub struct GuestGate {
+    directory: Option<String>,
+    password: String,
+    limit: usize,
+    locked: bool,
+    attempts: std::sync::Mutex<Attempts>,
+}
+
+struct Attempts {
+    invitation: String,
+    started: std::time::Instant,
+    failures: usize,
+    published: Option<std::time::SystemTime>,
+}
+
+impl GuestGate {
+    pub fn new(invitation: String, directory: Option<String>, password: String, limit: usize, locked: bool) -> Self {
+        Self {
+            directory, password, limit: limit.clamp(2, 20), locked,
+            attempts: std::sync::Mutex::new(Attempts {
+                invitation, started: std::time::Instant::now(), failures: 0, published: None,
+            }),
+        }
+    }
+
+    fn accepts(&self, given: &str) -> bool {
+        let mut a = self.attempts.lock().unwrap();
+        if a.started.elapsed() >= Duration::from_secs(60) {
+            a.started = std::time::Instant::now();
+            a.failures = 0;
+        }
+        if a.failures >= 10 { return false; }
+        let (key, password) = given.split_once(':').unwrap_or((given, ""));
+        let valid = key.len() == 32 && password.len() <= 256
+            && (secret_eq(&a.invitation, key) || a.published.is_some_and(|t| t.elapsed().is_ok_and(|d| d < Duration::from_secs(80)))
+                && self.directory.as_deref().is_some_and(|id| secret_eq(id, key)))
+            && secret_eq(&self.password, password);
+        if !valid { a.failures += 1; }
+        valid
+    }
+}
+
+pub async fn bind_tunnel(room: &str, host: &str, gate: GuestGate) -> Result<Server> {
+    bind_relay(
+        "127.0.0.1:0", host.to_owned(),
+        Options { discoverable: false, lan_share: false },
+        Some(room.to_owned()), Some(Arc::new(gate)),
+    ).await
 }
 
 /// A short-lived, single-room relay for a local tunnel connector.
@@ -248,7 +311,7 @@ pub async fn bind_private(room: &str, token: &str) -> Result<Server> {
             discoverable: false,
             lan_share: false,
         },
-        Some(room.to_owned()),
+        Some(room.to_owned()), None,
     )
     .await
 }
@@ -258,6 +321,7 @@ async fn bind_relay(
     token: String,
     options: Options,
     only_room: Option<String>,
+    gate: Option<Arc<GuestGate>>,
 ) -> Result<Server> {
     let Options {
         discoverable,
@@ -295,10 +359,12 @@ async fn bind_relay(
         token,
         lan_share,
         only_room,
+        gate: gate.clone(),
     });
     let accept = tokio::spawn(accept_loop(listener, policy, rooms, shutdown_rx));
 
     Ok(Server {
+        gate,
         local_addr,
         shutdown,
         accept: Some(accept),
@@ -442,6 +508,7 @@ fn encode_discovery(msg: &Discovery) -> Vec<u8> {
 /// What every connection is held to: the room secret, and whether the sharing
 /// map is brokered at all.
 struct Policy {
+    gate: Option<Arc<GuestGate>>,
     only_room: Option<String>,
     token: String,
     lan_share: bool,
@@ -1547,7 +1614,7 @@ async fn session(
         Ok(Some(msg)) => msg,
     };
 
-    let (room_name, client, name, reports_ready, client_id, plus) = match hello {
+    let (room_name, client, name, reports_ready, mut client_id, plus, credential) = match hello {
         // Not a member of anything: the list, and goodbye. The password is
         // asked for because the names of rooms and of who is in them are the
         // room's business, unlike the bare counts LAN discovery hands out.
@@ -1591,7 +1658,7 @@ async fn session(
                 );
                 return Ok(());
             }
-            if !secret_eq(token, &given) {
+            if policy.gate.is_none() && !secret_eq(token, &given) {
                 warn!(peer = id, %addr, "rejected: bad room token");
                 reject(tx, "unauthorized", "bad room token");
                 return Ok(());
@@ -1605,7 +1672,7 @@ async fn session(
                 return Ok(());
             }
             let client_id: String = client_id.trim().chars().take(64).collect();
-            (room, client, clean_name(&name), reports_ready, client_id, plus)
+            (room, client, clean_name(&name), reports_ready, client_id, plus, given)
         }
         _ => {
             reject(tx, "expected_hello", "first message must be hello");
@@ -1614,12 +1681,26 @@ async fn session(
     };
 
     let (disconnect, kicked) = tokio::sync::oneshot::channel();
-    // Join. Every peer is equal now, so nobody is ever turned away for the role
-    // it wants; it is simply brought up to date with the room.
+    // Admission and seat allocation share the same lock.
     let peers = {
         let mut guard = rooms.lock().await;
         let room = guard.entry(room_name.clone()).or_default();
         let now = unix_ms();
+        if let Some(gate) = &policy.gate {
+            if secret_eq(token, &credential) {
+                room.state.feed.locked = gate.locked;
+            } else {
+                if room.state.admin_peer().is_none() || !gate.accepts(&credential) {
+                    reject(tx, "unauthorized", "invalid or expired invitation");
+                    return Ok(());
+                }
+                if room.peers.len() >= gate.limit {
+                    reject(tx, "full", "room full");
+                    return Ok(());
+                }
+                client_id = format!("guest:{client_id}");
+            }
+        }
         room.expire_seats(now);
         if room.removed.contains_key(&client_id) {
             reject(tx, "removed", "Ведущий исключил вас из комнаты");
@@ -2658,6 +2739,22 @@ mod tests {
         assert_eq!(snapshot.track.unwrap().track_id, "1");
         assert_eq!(snapshot.index, 0);
         assert_eq!(snapshot.station.as_deref(), Some("wave"));
+    }
+
+    #[test]
+    fn tunnel_credentials_are_scoped_and_expire() {
+        let key = "a".repeat(32);
+        let id = "b".repeat(32);
+        let gate = GuestGate::new(key.clone(), Some(id.clone()), "secret".into(), 2, true);
+        assert!(!gate.accepts(&key));
+        assert!(gate.accepts(&format!("{key}:secret")));
+        assert!(!gate.accepts(&format!("{id}:secret")));
+        gate.attempts.lock().unwrap().published = Some(std::time::SystemTime::now());
+        assert!(gate.accepts(&format!("{id}:secret")));
+        gate.attempts.lock().unwrap().published = Some(std::time::SystemTime::now() - Duration::from_secs(91));
+        assert!(!gate.accepts(&format!("{id}:secret")));
+        for _ in 0..10 { assert!(!gate.accepts("invalid")); }
+        assert!(!gate.accepts(&format!("{key}:secret")));
     }
 
     #[test]

@@ -127,6 +127,9 @@ export type SyncConfig = {
   host_port: number;
   quick?: "host" | "guest";
   link?: string;
+  create?: import("../../main/directory").CreateRoom;
+  card?: import("../../main/directory").Card;
+  pass?: string;
   advertise: string;
 };
 
@@ -201,6 +204,7 @@ export type SyncState = {
   server: string | null;
   quick?: "host" | "guest";
   link?: string;
+  directory?: string;
   pending?: string | null;
 };
 
@@ -281,6 +285,7 @@ export async function connect(config: SyncConfig) {
     roomName: config.room,
     quick: config.quick,
     link: config.link,
+    directory: undefined,
     pending: null,
     server: config.host ? "этот компьютер" : config.relay,
   });
@@ -909,6 +914,7 @@ export const restoredSession = sync?.state?.().then(async ({ status, room, pendi
     roomName: room?.room ?? null,
     quick: room?.quick ? (room.host ? "host" : "guest") : undefined,
     link: room?.link,
+    directory: room?.directory,
     server: room ? (room.host ? "этот компьютер" : room.relay) : null,
   });
   startReporting();
@@ -923,6 +929,9 @@ sync?.onEvent((message: any) => {
   switch (message.t) {
     case "invitation":
       setState({ pending: message.link });
+      break;
+    case "directory":
+      if (state.quick === "host") setState({ directory: message.directory });
       break;
     case "quick_link":
       if (state.quick === "host") setState({ link: message.link });

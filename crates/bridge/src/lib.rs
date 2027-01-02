@@ -63,9 +63,11 @@ where
 
     let (wanted_tx, wanted_rx) = watch::channel::<Option<StartConfig>>(None);
     let (command_tx, command_rx) = mpsc::unbounded_channel::<Command>();
+    let (rotate, rotations) = mpsc::unbounded_channel();
     let supervisor = tokio::spawn(supervise(
         wanted_rx,
         command_rx,
+        rotations,
         Arc::clone(&player),
         out_tx.clone(),
     ));
@@ -89,6 +91,9 @@ where
             }
             Input::Stop => {
                 let _ = wanted_tx.send(None);
+            }
+            Input::Access { id, invitation } => {
+                let _ = rotate.send((id, invitation));
             }
             Input::Quit => break,
             Input::Command { command } => {
@@ -168,6 +173,7 @@ pub fn core_config(start: &StartConfig) -> Config {
 async fn supervise(
     mut wanted: watch::Receiver<Option<StartConfig>>,
     mut commands: mpsc::UnboundedReceiver<Command>,
+    mut rotations: mpsc::UnboundedReceiver<(String, Option<String>)>,
     player: Arc<RemotePlayback>,
     out: mpsc::UnboundedSender<Output>,
 ) {
@@ -255,6 +261,11 @@ async fn supervise(
                     // snapshot, so the window already knows the queue it belongs to.
                     player.restage();
                 }
+                Some((id, invitation)) = rotations.recv() => {
+                    if start.tunnel_id.as_ref() == Some(&id) && let Some(server) = &relay {
+                        server.update_access(invitation);
+                    }
+                }
                 command = commands.recv() => match command {
                     Some(command) => session.handle().send(command),
                     None => break true,
@@ -336,7 +347,15 @@ async fn start_session(
 ) -> Result<(session::Session, Option<ymsync_relay::Server>)> {
     let mut cfg = core_config(start);
     let relay = if start.tunnel_id.is_some() {
-        let server = ymsync_relay::bind_private(&cfg.room, &cfg.room_token).await?;
+        let server = if let Some(access) = &start.access {
+            let gate = ymsync_relay::GuestGate::new(
+                access.invitation.clone(), access.directory.clone(),
+                access.password.clone(), access.limit, access.locked,
+            );
+            ymsync_relay::bind_tunnel(&cfg.room, &cfg.room_token, gate).await?
+        } else {
+            ymsync_relay::bind_private(&cfg.room, &cfg.room_token).await?
+        };
         cfg.host.enabled = false;
         cfg.relay = format!("ws://{}", server.local_addr());
         Some(server)
