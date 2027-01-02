@@ -3,9 +3,9 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-54c9ff?style=for-the-badge&amp;labelColor=111b19" alt="Windows 10 и 11, x64">
-  <a href="https://github.com/ComboGame/YandexMusicX-Desktop/releases/latest"><img src="https://img.shields.io/github/v/release/ComboGame/YandexMusicX-Desktop?style=for-the-badge&amp;label=Версия&amp;labelColor=111b19&amp;color=45ee91" alt="Последняя версия"></a>
-  <img src="https://img.shields.io/github/downloads/ComboGame/YandexMusicX-Desktop/total?style=for-the-badge&amp;label=Скачивания&amp;labelColor=111b19&amp;color=bca5ff" alt="Скачивания файлов из релизов">
+  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-59dca3?style=flat&amp;labelColor=142822" alt="Windows 10 и 11, x64"> &nbsp;
+  <a href="https://github.com/ComboGame/YandexMusicX-Desktop/releases/latest"><img src="https://img.shields.io/github/v/release/ComboGame/YandexMusicX-Desktop?style=flat&amp;label=%D0%92%D0%B5%D1%80%D1%81%D0%B8%D1%8F&amp;labelColor=142822&amp;color=45ee91" alt="Версия"></a> &nbsp;
+  <img src="https://img.shields.io/github/downloads/ComboGame/YandexMusicX-Desktop/total?style=flat&amp;label=%D0%A1%D0%BA%D0%B0%D1%87%D0%B8%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F&amp;labelColor=142822&amp;color=92e7c2" alt="Скачивания">
 </p>
 
 <h3 align="center">Слушай музыку с друзьями, где бы вы ни были</h3>
