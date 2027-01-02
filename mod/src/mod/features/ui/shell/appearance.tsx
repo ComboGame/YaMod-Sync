@@ -13,9 +13,9 @@ const palettes = {
 } as const;
 
 type Accent = keyof typeof palettes;
-type Look = { accent: Accent; wide: boolean; bursts: boolean; width?: number; mode: Mode; expanded: boolean };
+type Look = { accent: Accent; wide: boolean; width?: number; mode: Mode; expanded: boolean };
 const key = "appearance/room-v1";
-const defaults: Look = { accent: "mint", wide: false, bursts: true, mode: "auto", expanded: true, width: undefined };
+const defaults: Look = { accent: "mint", wide: false, mode: "auto", expanded: true, width: undefined };
 let current = defaults;
 const subscribers = new Set<() => void>();
 function subscribe(listener: () => void) {
@@ -29,7 +29,6 @@ function apply(value: Partial<Look> | null) {
   const accent = value?.accent;
   current = {
     accent: accent && Object.hasOwn(palettes, accent) ? accent : "mint",
-    bursts: value?.bursts !== false,
     width: Number.isFinite(value?.width) ? value?.width : undefined,
     mode: value?.mode && Object.hasOwn(modes, value.mode) ? value.mode : "auto",
     expanded: value?.expanded !== false,
@@ -51,7 +50,6 @@ function apply(value: Partial<Look> | null) {
     if (current.accent === "mint") root.style.removeProperty("--ymx-" + name);
     else root.style.setProperty("--ymx-" + name, css);
   }
-  root.dataset.ymxBursts = current.bursts ? "on" : "off";
   subscribers.forEach((f) => f());
 }
 
@@ -104,9 +102,6 @@ export function Appearance() {
     </SettingRow>}
     <SettingRow title="Широкая панель" hint="Больше места для чата и названий треков.">
       <Switch aria-label="Широкая панель" checked={look.wide} onCheckedChange={(wide) => change({ wide, width: undefined })}/>
-    </SettingRow>
-    <SettingRow title="Всплывающие реакции" hint="Показывать эмодзи над обложкой на главной.">
-      <Switch aria-label="Всплывающие реакции" checked={look.bursts} onCheckedChange={(bursts) => change({ bursts })}/>
     </SettingRow>
   </PanelSection>;
 }

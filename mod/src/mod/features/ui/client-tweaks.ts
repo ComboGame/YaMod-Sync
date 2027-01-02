@@ -35,13 +35,6 @@ html.ymsync-wave-guest [class*="VibePage_wheel__"] {
 html.ymsync-wave-guest [class*="VibePage_root__"] {
   grid-template: "meta" minmax(0, 1fr) / minmax(0, 1fr);
 }
-
-#ymx-reactions {
-  position: absolute;
-  inset: 0 0 auto;
-  z-index: 2;
-  pointer-events: none;
-}
 `;
 
 export function applyClientTweaks() {

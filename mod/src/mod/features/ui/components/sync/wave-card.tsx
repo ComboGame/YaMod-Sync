@@ -58,7 +58,7 @@ export function WaveCard({ room }: { room: RoomSnapshot }) {
             <h3 className="text-strong text-[15px] font-bold">Волна для всех</h3>
             <p className="text-muted-foreground mt-0.5 text-[13px] leading-snug">
               {locked(room) ? "Волну может включить ведущий." : canStart
-                ? "Треки подбираются для вашего аккаунта и играют у всех. Пресеты волны в приложении тоже работают."
+                ? "Все услышат ваши рекомендации."
                 : "Волну включает участник с Плюсом. Вы услышите треки, доступные вашему аккаунту."}
             </p>
           </div>
@@ -73,8 +73,7 @@ export function WaveCard({ room }: { room: RoomSnapshot }) {
   }
 
   const me = room.listeners.find((l) => l.you)?.social;
-  const pickers = room.listeners.filter((l) => l.social?.mix);
-  const mixing = pickers.length >= 2 && pickers.some((l) => l.feeds);
+  const canMix = canStart && room.listeners.some((l) => !l.you && l.plus !== false && (room.feeding || l.feeds));
   const title = wave.name ?? "Моя волна";
   // Пресет («R'n'B», «Асия»): тот, кто ведёт волну, может вернуться к обычной.
   const preset = !isPlainWave(wave);
@@ -93,20 +92,11 @@ export function WaveCard({ room }: { room: RoomSnapshot }) {
         </div>
       </div>
 
-      {me && !room.station_unfed && (
-        <div className="mt-3 border-t border-surface-5 pt-3">
-          <div className="text-sm font-bold">Волна по очереди · {pickers.length}</div>
-          <p className="mt-1 text-xs leading-snug text-muted-foreground">
-            {mixing
-              ? "После уже добавленных треков каждый подбирает по одному."
-              : "Нужны ведущий и хотя бы ещё один участник с Плюсом. Треки подбираются с ваших аккаунтов."}
-          </p>
-          {pickers.length > 0 && <p className="mt-1 break-words text-xs">{pickers.map((l) => l.you ? "Вы" : l.name || "Слушатель").join(" · ")}</p>}
-          {(canStart || me.mix) && <Button variant="secondary" className="mt-2 w-full" aria-pressed={me.mix}
-            onClick={() => command({ c: "join_mix", join: !me.mix })}>
-            {me.mix ? "Выйти из чередования" : "Участвовать в подборе"}
-          </Button>}
-        </div>
+      {me && !room.station_unfed && (canMix || me.mix) && (
+        <Button variant="secondary" className="mt-3 w-full" aria-pressed={me.mix}
+          onClick={() => command({ c: "join_mix", join: !me.mix })}>
+          {me.mix ? "Выйти из подбора" : "Подбирать по очереди"}
+        </Button>
       )}
 
       {locked(room) ? <p className="mt-3 text-xs">Плеером управляет ведущий.</p> : room.station_unfed ? (
@@ -146,7 +136,7 @@ export function WaveCard({ room }: { room: RoomSnapshot }) {
         </>
       ) : (
         <p className="text-muted-foreground mt-3 text-[13px] leading-snug">
-          Режим и очередь меняют ведущий волны и админ. Пауза, перемотка и пропуск общие.
+          Волну настраивает ведущий или админ.
         </p>
       )}
     </Card>

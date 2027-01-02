@@ -13,7 +13,6 @@ import { useApplyAppearance } from "@ui/shell/appearance";
 import { SettingsModal } from "@ui/shell/settings";
 import { openSettings, setShell, useShell } from "@ui/shell/shell-state";
 import { Together } from "@ui/shell/together";
-import { WaveReactions } from "@ui/components/sync/track-actions";
 import { TopBar } from "@ui/shell/top-bar";
 import { markRoom } from "@ui/client-tweaks";
 import { canStartWave, waveOwner } from "~/mod/features/yandex-sync";
@@ -119,7 +118,6 @@ export default function App() {
       <FixedHost id="ymsync-topbar" style={{ top: "0", left: "0", right: "8.25rem", height: "var(--ms-topbar)", zIndex: "703" }}>
         <TopBar />
       </FixedHost>
-      <WaveReactions />
       {shell.together && <Together />}
       {shell.settings && <SettingsModal screen={shell.settings} devtools={devtools} />}
       <Toaster position="bottom-right" />

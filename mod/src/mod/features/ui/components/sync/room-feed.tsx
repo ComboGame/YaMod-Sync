@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, Check, ChevronDown, Heart, Lock, Play, Plus, Send, Users, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, Lock, Play, Plus, Send, Users, X } from "lucide-react";
 import { Button } from "@ui/components/ui/button";
 import { roomAction, suggestLink, type RoomSnapshot } from "~/mod/features/yandex-sync";
 
@@ -64,7 +64,6 @@ export function History({ room }: Props) {
         <p className="truncate text-xs text-brand">{index === 0 ? "Сейчас · " : ""}{item.name || "Слушатель"}</p>
         <p className="truncate text-sm font-semibold text-strong">{item.title}</p>
         <p className="truncate text-xs text-muted-foreground">{item.artist}</p>
-        {item.likes.length > 0 && <p className="mt-1 flex items-center gap-1 text-xs break-words"><Heart className="size-3 shrink-0 fill-current text-brand"/>{item.likes.join(", ")}</p>}
       </li>
     ))}
   </ol>;

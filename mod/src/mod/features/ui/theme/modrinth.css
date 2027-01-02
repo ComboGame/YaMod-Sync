@@ -433,12 +433,6 @@ html.ymsync-theme[data-ymx-modes="overlay"] [class*="VibePage_wheel__"] {
   box-shadow: 8px 0 24px #0006;
 }
 #ymx-modes-close { position: absolute; top: .375rem; right: .5rem; z-index: 2; }
-html.ymsync-theme [class*="VibePage_text__"][class*="VibePage_important__"] {
-  font-size: min(var(--dynamic-font-size), 5rem, 12vh);
-  line-height: min(var(--dynamic-line-height), 1.15em);
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
 @container vibe-page (max-height: 32rem) {
   html.ymsync-theme [class*="VibePage_meta__"] {
     --meta-padding-block-start: .5rem;
