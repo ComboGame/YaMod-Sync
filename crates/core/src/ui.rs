@@ -24,6 +24,7 @@ pub enum UiCommand {
     Seek { ms: u64 },
     Index { index: usize },
     SetQueue { tracks: Vec<TrackRef>, start: usize },
+    AdoptWave { track: TrackRef, position_ms: u64, seeds: Vec<String> },
     Enqueue { tracks: Vec<TrackRef> },
     PlayNext { tracks: Vec<TrackRef> },
     /// «Моя волна» or a preset for the whole room, fed from this account. The
@@ -70,6 +71,7 @@ pub fn engine_command(command: UiCommand) -> Command {
         UiCommand::Seek { ms } => Command::SeekTo(ms),
         UiCommand::Index { index } => Command::PlayIndex(index),
         UiCommand::SetQueue { tracks, start } => Command::SetQueue { tracks, start },
+        UiCommand::AdoptWave { track, position_ms, seeds } => Command::AdoptWave { track, position_ms, seeds },
         UiCommand::Enqueue { tracks } => Command::Enqueue { tracks },
         UiCommand::PlayNext { tracks } => Command::PlayNext { tracks },
         UiCommand::Wave { seeds, fresh } => Command::PlayWave { seeds, fresh },

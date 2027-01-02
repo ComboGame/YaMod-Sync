@@ -155,6 +155,7 @@ export type RoomCommand =
   | { c: "seek"; ms: number }
   | { c: "index"; index: number }
   | { c: "set_queue"; tracks: TrackRef[]; start: number }
+  | { c: "adopt_wave"; track: TrackRef; position_ms: number; seeds: string[] }
   | { c: "enqueue"; tracks: TrackRef[] }
   | { c: "play_next"; tracks: TrackRef[] }
   | { c: "wave"; seeds?: string[]; fresh?: boolean }
@@ -238,6 +239,8 @@ export function subscribe(listener: (state: SyncState) => void) {
 let holdUntil = 0;
 /** Чужой (не наш) контекст, о котором комнате уже сказано. */
 let announcedForeign: string | null = null;
+let creatingRoom = false;
+let adoptedWave: { contextId: string | null; trackId: string } | null = null;
 let reportTimer: number | null = null;
 /** Очередь комнаты: мост шлёт её отдельно и только при изменении. */
 let roomQueue: { revision: number; tracks: TrackRef[] } = { revision: -1, tracks: [] };
@@ -278,6 +281,8 @@ export async function connect(config: SyncConfig) {
     return;
   }
   roomLoads.reset();
+  creatingRoom = (config.quick ? config.quick === "host" : config.host) && hasYandexToken();
+  adoptedWave = null;
   setState({
     session: "connecting",
     error: null,
@@ -291,6 +296,7 @@ export async function connect(config: SyncConfig) {
   });
   const result = await sync.start({ ...config, yandex_token: yandexToken() });
   if (!result?.ok) {
+    creatingRoom = false;
     setState({ session: "stopped", error: result?.error ?? "не удалось запустить YandexSync" });
     return;
   }
@@ -298,6 +304,8 @@ export async function connect(config: SyncConfig) {
 }
 
 export async function disconnect() {
+  creatingRoom = false;
+  adoptedWave = null;
   roomLoads.reset();
   await sync?.stop();
   stopReporting();
@@ -341,8 +349,9 @@ function activity(text: string) {
   setState({ activity: text });
 }
 
-function ours(snapshot: sonata.PlayerSnapshot | null) {
-  return !!snapshot?.contextId?.startsWith(sonata.OUR_CONTEXT_PREFIX);
+function ours(snapshot: Pick<sonata.PlayerSnapshot, "contextId" | "trackId"> | null) {
+  return !!snapshot && (!!snapshot.contextId?.startsWith(sonata.OUR_CONTEXT_PREFIX) ||
+    (adoptedWave !== null && snapshot.contextId === adoptedWave.contextId && snapshot.trackId === adoptedWave.trackId));
 }
 
 // ---- от ядра к плееру ------------------------------------------------------
@@ -364,10 +373,11 @@ function localRoomPlayback() {
   if (!playerState) return null;
   const entity = playerState.queueState?.currentEntity?.value?.entity?.data;
   const meta = entity?.meta;
-  const contextId = playerState.currentContext?.value?.data?.meta?.id;
+  const id = playerState.currentContext?.value?.data?.meta?.id;
+  const trackId = meta?.id == null ? null : String(meta.id);
   return {
-    roomQueue: typeof contextId === "string" && contextId.startsWith(sonata.OUR_CONTEXT_PREFIX),
-    trackId: meta?.id == null ? null : String(meta.id),
+    roomQueue: ours({ contextId: id === undefined ? null : String(id), trackId }),
+    trackId,
     status: String(playerState.playerState?.status?.value ?? ""),
     // В 5.123.4 Sonata читает meta.available для загруженной музыки.
     // Незаполненное поле, реклама и сущности другого типа — не отказ.
@@ -451,6 +461,7 @@ async function load(track: TrackRef, seq: number) {
     const finishing =
       !!now &&
       !alreadyThere &&
+      !adoptedWave &&
       found > 0 &&
       ours(now) &&
       now.trackId === ids[found - 1] &&
@@ -467,6 +478,7 @@ async function load(track: TrackRef, seq: number) {
     if (on && found >= 0) sonata.updateQueue(ids, index);
     if (!on) {
       await sonata.stageQueue(contextId, ids, index);
+      adoptedWave = null;
       on = await sonata.waitUntilOn(track.track_id, track.duration_ms, 1500, stale);
       // Плеер оказался на другом треке (его автопереход пришёлся на тот же
       // момент) — поставить ещё раз сразу, а не ждать отказа и повтора ядра.
@@ -563,6 +575,9 @@ function hold() {
  */
 function detectUserAction(now: sonata.PlayerSnapshot, playing: boolean) {
   if (ours(now) || !now.trackId || !playing) return;
+  // На границе трека Sonata может раньше комнаты перейти к следующей
+  // рекомендации исходной волны. Её очередь не должна заменить общую.
+  if (adoptedWave && now.contextId === adoptedWave.contextId) return;
   const key = `${now.contextId}/${now.trackId}`;
   if (announcedForeign === key) return;
   announcedForeign = key;
@@ -718,6 +733,7 @@ const INTERCEPTS: Record<string, Intercept> = {
       return "block";
     }
     // Своё: дать плееру загрузить, а очередь отправит detectUserAction.
+    adoptedWave = null;
     announcedForeign = null;
     return "now";
   },
@@ -895,6 +911,22 @@ function rememberWhatWasPlaying() {
   }
 }
 
+function adoptHostWave(room: RoomSnapshot) {
+  if (!creatingRoom || !room.connected || state.session !== "connected") return;
+  if (room.track || room.station || room.queue_revision !== 0 || roomQueue.tracks.length || room.has_plus === false) {
+    creatingRoom = false;
+    return;
+  }
+  // В новой пустой комнате room_playing ещё null. Ждём только права создателя.
+  if (!room.admin) return;
+  creatingRoom = false;
+  const wave = sonata.liveWave();
+  if (!wave) return;
+  const { track, position_ms, seeds, contextId } = wave;
+  adoptedWave = { contextId, trackId: track.track_id };
+  command({ c: "adopt_wave", track, position_ms, seeds });
+}
+
 // Для диагностики из devtools.
 (window as any).__yandexSync = { connect, disconnect, command, getSyncState, snapshot: sonata.snapshot, player: sonata.player, stats };
 
@@ -937,6 +969,10 @@ sync?.onEvent((message: any) => {
       if (state.quick === "host") setState({ link: message.link });
       break;
     case "status": {
+      if (message.state === "stopped" || message.state === "reconnecting") {
+        creatingRoom = false;
+        if (message.state === "stopped") adoptedWave = null;
+      }
       if (message.state !== state.session) roomSession++;
       if (message.state !== "connected" && message.state !== state.session) roomLoads.reset();
       setState({
@@ -977,12 +1013,15 @@ sync?.onEvent((message: any) => {
       setState({
         room: { ...room, queue: roomQueue.tracks, localPlaybackIssue },
       });
+      adoptHostWave(room);
       break;
     }
     case "player":
       void handleOp(message).catch((error: unknown) => console.warn("[YandexSync] команда плееру не выполнилась", error));
       break;
     case "bridge_exit":
+      creatingRoom = false;
+      adoptedWave = null;
       roomLoads.reset();
       stopReporting();
       void sonata.setRate(1);

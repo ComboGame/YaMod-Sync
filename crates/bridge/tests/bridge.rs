@@ -1160,6 +1160,48 @@ mod fake_yandex {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_live_wave_keeps_its_position_for_a_friend_and_appends_recommendations() {
+    let mut relay = ymsync_relay::bind("127.0.0.1:0", TOKEN).await.unwrap();
+    let url = format!("ws://{}", relay.local_addr());
+    let yandex = fake_yandex::start(120_000).await;
+    let dir = temp_dir("adopt-host");
+    let host = sim::App::start(start_bridge(), sim::Options::default());
+    let mut config = start_config(&url, "host", &dir);
+    config["config"]["client_id"] = json!("adopt-host");
+    config["config"]["yandex_token"] = json!("test-token");
+    config["config"]["api_base"] = json!(yandex.base);
+    host.send(config);
+    host.until("host ready", 10_000, |seen| seen.snapshot["admin"] == true).await;
+    host.command(json!({
+        "c": "adopt_wave", "track": track("42"), "position_ms": 73_456, "seeds": ["genre:rock"]
+    }));
+    host.until("wave continued", 10_000, |seen| {
+        seen.snapshot["feeding"] == true && seen.snapshot["queue_revision"].as_u64().unwrap_or(0) >= 2
+    }).await;
+    {
+        let requests = yandex.requests.lock().unwrap();
+        let start = requests.iter().find(|r| r.path.ends_with("/rotor/session/new")).unwrap();
+        assert_eq!(start.method, "POST");
+        assert_eq!(start.body["queue"], json!(["42:7"]));
+        assert_eq!(start.body["seeds"], json!(["genre:rock"]));
+    }
+    let (friend, friend_dir) = join(&url, "adopt-guest", sim::Options::default()).await;
+    friend.until("guest caught up", 10_000, |seen| {
+        seen.snapshot["track"]["track_id"] == "42" && seen.snapshot["playing"] == true
+            && seen.snapshot["position_ms"].as_u64().is_some_and(|p| (73_000..90_000).contains(&p))
+    }).await;
+    assert_eq!(room_track(&host).as_deref(), Some("42"));
+    host.command(json!({"c": "next"}));
+    friend.until("first recommendation", 5_000, |seen| seen.snapshot["track"]["track_id"] == "v1").await;
+    host.stop();
+    friend.stop();
+    relay.stop().await;
+    for dir in [dir, friend_dir] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
 /// «Моя волна» in the room, the way the app has it: one session for the whole
 /// listen, the next batch asked for before the queue runs dry, and every start,
 /// finish and skip reported to the session — a skip from anybody in the room.

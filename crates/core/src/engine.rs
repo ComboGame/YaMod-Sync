@@ -126,6 +126,8 @@ const STATION_LEAD: usize = 2;
 pub enum Command {
     /// Replaces the room's queue and starts playing at `start`.
     SetQueue { tracks: Vec<TrackRef>, start: usize },
+    /// Continue the host's current track and feed recommendations after it.
+    AdoptWave { track: TrackRef, position_ms: u64, seeds: Vec<String> },
     /// Adds tracks to the end of the room's queue.
     ///
     /// Never interrupts what is playing — that is the whole point of a queue —
@@ -1181,6 +1183,16 @@ impl Engine {
             return;
         }
         match command {
+            Command::AdoptWave { track, position_ms, seeds } => {
+                if self.plus == Some(false) || self.api.is_none() {
+                    self.notice = Some(if self.api.is_none() { NO_TOKEN } else { NEEDS_PLUS }.to_string());
+                    return;
+                }
+                // Only start feeding after the relay accepts the track. Its
+                // TakeStation arrives after Queue, so the session skips this song.
+                let id = StationSpec::from_seeds(seeds, &self.name).encode();
+                self.ask(ymsync_proto::Command::AdoptWave { track, position_ms, id });
+            }
             Command::SetQueue { tracks, start } => {
                 if tracks.is_empty() {
                     self.notice = Some("пустая очередь".to_string());
@@ -2335,7 +2347,7 @@ impl Engine {
         let claim = station.id.clone();
         self.station = Some(station);
         self.refilling = false;
-        self.notice = Some("вам передали волну: дальше она подбирается для вашего аккаунта".to_string());
+        self.notice = Some("волна продолжается с вашего аккаунта".to_string());
         // The relay already counts this peer as the feeder; this only puts the
         // new feeder's name on the wave, and confirms the claim.
         self.ask(ymsync_proto::Command::SetStation { id: Some(claim) });

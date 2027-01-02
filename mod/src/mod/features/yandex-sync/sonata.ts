@@ -185,13 +185,16 @@ export async function whenPlayer(timeoutMs = 10_000, cancelled: () => boolean = 
 export function snapshot(): PlayerSnapshot | null {
   const p = player();
   if (!p) return null;
-  const state = p.getState();
+  watchProgress(p);
+  return readSnapshot(p.getState());
+}
+
+function readSnapshot(state: any): PlayerSnapshot {
   const progress = state.playerState.progress.value ?? {};
   const entity = state.queueState.currentEntity.value?.entity;
   const context = state.currentContext?.value?.data;
   const id = entity?.data?.meta?.id;
   const status = String(state.playerState.status.value ?? "stopped");
-  watchProgress(p);
   return {
     trackId: id !== undefined && id !== null ? String(id) : null,
     positionMs: livePositionMs(Math.max(0, (progress.position ?? 0) * 1000), status === "playing"),
@@ -295,6 +298,23 @@ export function observeLocalMusic(): LocalMusicObservation | null {
     // Фасад ещё создаётся или версия клиента поменяла форму состояния.
     return null;
   }
+}
+
+/** Снимаем позицию после подключения, пока исходная волна ещё играет. */
+export function liveWave(state = player()?.getState()) {
+  if (!state) return null;
+  const now = readSnapshot(state);
+  if (!now.trackId || now.status !== "playing" || now.contextId?.startsWith(OUR_CONTEXT_PREFIX)) return null;
+  const context = state.currentContext?.value?.data;
+  const data = state.queueState.currentEntity.value?.entity?.data;
+  if (context?.type !== "vibe" && data?.type !== "vibeTrack") return null;
+  if (data?.type !== "vibeTrack" && data?.type !== "music") return null;
+  const track = trackFromMeta(data.meta) ?? trackFromMeta({ ...data.meta, durationMs: Math.round(now.durationMs) });
+  const position_ms = Math.round(now.positionMs);
+  if (!track || track.track_id !== now.trackId || !Number.isSafeInteger(track.duration_ms) ||
+      !Number.isSafeInteger(position_ms) || position_ms < 0 || position_ms >= track.duration_ms) return null;
+  const seeds: string[] = Array.isArray(context?.seeds) ? context.seeds.map(String) : [];
+  return { track, position_ms, seeds, contextId: now.contextId };
 }
 
 /** Треки текущей очереди плеера — то, что пользователь включил сам. */

@@ -308,6 +308,8 @@ pub struct PlaybackState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "c", rename_all = "snake_case")]
 pub enum Command {
+    /// Start an empty room on the host's live wave, without a ready barrier.
+    AdoptWave { track: TrackRef, position_ms: u64, id: String },
     /// Throws the current queue away and starts at `start`.
     SetQueue { tracks: Vec<TrackRef>, start: usize },
     /// Adds to the end of the queue, leaving what is playing alone.

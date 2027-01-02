@@ -1101,6 +1101,29 @@ impl RoomState {
                 }
                 return Ok(changed);
             }
+            Command::AdoptWave { track, position_ms, id } => {
+                if !admin {
+                    return Err("not_admin");
+                }
+                if self.members.get(&from).is_some_and(|m| m.plus == Some(false)) {
+                    return Err("needs_plus");
+                }
+                if self.queue_revision != 0 || !self.queue.is_empty() || self.station.is_some() {
+                    return Err("room_started");
+                }
+                if position_ms >= track.duration_ms || track.track_id.is_empty() || id.is_empty() {
+                    return Err("invalid_track");
+                }
+                // The host is already playing. Publish one running playhead,
+                // never a track at zero followed by a separate seek.
+                self.authors = vec![author];
+                self.queue = vec![track];
+                self.queue_revision += 1;
+                self.station = Some((id, Some(from)));
+                self.continue_at(0, now);
+                self.position_ms = position_ms;
+                Changed { roster: true, ..Changed::BOTH }
+            }
             Command::SetQueue { tracks, start } => {
                 if tracks.is_empty() {
                     return Err("empty_queue");
@@ -1498,6 +1521,8 @@ fn error_message(code: &str) -> &'static str {
         "no_such_index" => "в очереди нет такого номера",
         "end_of_queue" => "это последний трек в очереди",
         "station_taken" => "волну в этой комнате уже ведёт другой участник",
+        "room_started" => "в комнате уже выбрана музыка",
+        "invalid_track" => "не удалось продолжить текущий трек волны",
         "station_owned" => "волну ведёт другой участник: менять очередь и режим может только он",
         "needs_plus" => "без Плюса волну включить нельзя: её включает участник с подпиской",
         "no_plus" => "у этого участника нет Плюса: вести волну он не может",
@@ -1904,7 +1929,7 @@ async fn pump(
                 let feeder_before = room.state.feeder();
                 // A feeder handing its own wave on has to hear it went too; one
                 // switching its own wave off already knows.
-                let handing = matches!(command, Command::Room { action: RoomAction::ListPlay { .. } } | Command::HandStation { .. } | Command::WavePick { .. } | Command::JoinMix { .. });
+                let handing = matches!(command, Command::AdoptWave { .. } | Command::Room { action: RoomAction::ListPlay { .. } } | Command::HandStation { .. } | Command::WavePick { .. } | Command::JoinMix { .. });
                 match room.state.apply(command, id, unix_ms()) {
                     Ok(changed) => {
                         room.publish(changed);
@@ -2109,6 +2134,32 @@ mod tests {
             map.insert((*name).to_string(), Room::default());
         }
         Arc::new(Mutex::new(map))
+    }
+
+    #[test]
+    fn only_the_host_can_adopt_a_live_wave_once() {
+        let mut state = RoomState::default();
+        state.member_joined(1, "host".into(), Some(true));
+        state.member_joined(2, "guest".into(), Some(true));
+        state.reporting.insert(1);
+        let wave = Command::AdoptWave {
+            track: track("live", 180_000),
+            position_ms: 73_456,
+            id: "genre:rock".into(),
+        };
+        assert_eq!(state.apply(wave.clone(), 2, 1000), Err("not_admin"));
+        let changed = state.apply(wave.clone(), 1, 1000).unwrap();
+        assert!(changed.queue && changed.state && changed.roster);
+        let live = state.snapshot();
+        assert!(live.playing && live.waiting.is_none());
+        assert_eq!(live.position_ms, 73_456);
+        assert_eq!(live.track, Some(track("live", 180_000)));
+        assert_eq!(state.feeder(), Some(1));
+        assert_eq!(state.apply(wave, 1, 2000), Err("room_started"));
+        state.apply(Command::Enqueue { tracks: vec![track("next", 120_000)] }, 1, 3000).unwrap();
+        assert_eq!(state.snapshot().at_server_ms, 1000);
+        assert_eq!(state.snapshot().position_ms, 73_456);
+        assert_eq!(state.queue.len(), 2);
     }
 
     fn room_with_two_tracks(now: i64) -> RoomState {
