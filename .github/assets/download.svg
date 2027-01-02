@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="328" height="56" viewBox="0 0 328 56">
+  <rect width="328" height="56" rx="16" fill="#45ee91"/>
+  <path d="M37 16v17m-7-7 7 7 7-7m-17 8v5h20v-5" fill="none" stroke="#071b12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"/>
+  <text x="185" y="35" text-anchor="middle" fill="#071b12" font-family="Segoe UI,Arial,sans-serif" font-weight="700" font-size="19">Скачать для Windows</text>
+</svg>

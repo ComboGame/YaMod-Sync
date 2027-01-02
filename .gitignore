@@ -17,3 +17,18 @@
 # Local code index and browser logs
 /graphify-out/
 /.playwright-mcp/
+
+# Local editor and assistant settings
+/.codex/
+/.claude/
+/.vscode/
+/CLAUDE.md
+/.graphifyignore
+
+# Local plans, investigations and release drafts
+/docs/superpowers/
+/docs/FEATURES.md
+/docs/archive-track-audit.md
+/.dsh-note.txt
+/PROGRESS.md
+/release-changes.md
