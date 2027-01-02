@@ -1,4 +1,5 @@
 import { useLayoutEffect, useSyncExternalStore } from "react";
+import { modes, type Mode } from "./layout";
 import { Check, RotateCcw } from "lucide-react";
 import { PanelSection, SettingRow } from "@ui/components/ui/setting-row";
 import { Switch } from "@ui/components/ui/switch";
@@ -12,16 +13,16 @@ const palettes = {
 } as const;
 
 type Accent = keyof typeof palettes;
-type Look = { accent: Accent; wide: boolean; bursts: boolean };
+type Look = { accent: Accent; wide: boolean; bursts: boolean; width?: number; mode: Mode; expanded: boolean };
 const key = "appearance/room-v1";
-const defaults: Look = { accent: "mint", wide: false, bursts: true };
+const defaults: Look = { accent: "mint", wide: false, bursts: true, mode: "auto", expanded: true, width: undefined };
 let current = defaults;
 const subscribers = new Set<() => void>();
 function subscribe(listener: () => void) {
   subscribers.add(listener);
   return () => { subscribers.delete(listener); };
 }
-function useAppearance() {
+export function useAppearance() {
   return useSyncExternalStore(subscribe, () => current);
 }
 function apply(value: Partial<Look> | null) {
@@ -29,6 +30,9 @@ function apply(value: Partial<Look> | null) {
   current = {
     accent: accent && Object.hasOwn(palettes, accent) ? accent : "mint",
     bursts: value?.bursts !== false,
+    width: Number.isFinite(value?.width) ? value?.width : undefined,
+    mode: value?.mode && Object.hasOwn(modes, value.mode) ? value.mode : "auto",
+    expanded: value?.expanded !== false,
     wide: value?.wide === true,
   };
   const root = document.documentElement;
@@ -47,8 +51,6 @@ function apply(value: Partial<Look> | null) {
     if (current.accent === "mint") root.style.removeProperty("--ymx-" + name);
     else root.style.setProperty("--ymx-" + name, css);
   }
-  if (current.wide) root.style.setProperty("--ymx-panel", "clamp(370px, 38vw, 560px)");
-  else root.style.removeProperty("--ymx-panel");
   root.dataset.ymxBursts = current.bursts ? "on" : "off";
   subscribers.forEach((f) => f());
 }
@@ -67,7 +69,7 @@ export function useApplyAppearance() {
   }, []);
 }
 
-function change(patch: Partial<Look>) {
+export function change(patch: Partial<Look>) {
   apply({ ...current, ...patch });
   window.yandexMusicMod.setStorageValue(key, current);
 }
@@ -91,8 +93,17 @@ export function Appearance() {
         ))}
       </div>
     </div>
+    <SettingRow title="Колонка «Моя волна»" hint="В режиме «Авто» колонка сворачивается в узком окне и пока открыта панель «Вместе».">
+      <select aria-label="Колонка «Моя волна»" className="max-w-full rounded-md border border-surface-5 bg-surface-2 p-2 text-sm text-strong scheme-dark"
+        value={look.mode} onChange={(event) => change({ mode: event.target.value as Mode })}>
+        {Object.entries(modes).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select>
+    </SettingRow>
+    {look.width != null && <SettingRow title="Ширина панели «Вместе»" hint={look.width + " пикс. до ограничения по ширине окна"}>
+      <button className="cursor-pointer text-sm text-brand" onClick={() => change({ width: undefined })}>Сбросить ширину</button>
+    </SettingRow>}
     <SettingRow title="Широкая панель" hint="Больше места для чата и названий треков.">
-      <Switch aria-label="Широкая панель" checked={look.wide} onCheckedChange={(wide) => change({ wide })}/>
+      <Switch aria-label="Широкая панель" checked={look.wide} onCheckedChange={(wide) => change({ wide, width: undefined })}/>
     </SettingRow>
     <SettingRow title="Всплывающие реакции" hint="Показывать эмодзи над обложкой на главной.">
       <Switch aria-label="Всплывающие реакции" checked={look.bursts} onCheckedChange={(bursts) => change({ bursts })}/>

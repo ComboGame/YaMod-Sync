@@ -35,7 +35,7 @@ export function DiscordRPC() {
           setDisplay(next);
           window.yandexMusicMod.setStorageValue(DISCORD_SETTINGS.statusDisplay, next);
         }}>
-          <SelectTrigger id={displayId} className="w-36 text-foreground">
+          <SelectTrigger id={displayId} className="w-auto min-w-40 max-w-full text-foreground">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

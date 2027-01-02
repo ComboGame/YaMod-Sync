@@ -159,7 +159,7 @@ export async function processBuild(build: AppBuild, options: ProcessOptions) {
   // Обновление поставило бы поверх мода обычную Яндекс Музыку.
   indexJs = patch(indexJs, f, "автообновление", "    updater.start();", "    /* yandexMusicMod: автообновление отключено */");
   indexJs = patch(indexJs, f, "минимальная ширина окна", "minWidth: 768", "minWidth: 360");
-  indexJs = patch(indexJs, f, "минимальная высота окна", "minHeight: 650", "minHeight: 550");
+  indexJs = patch(indexJs, f, "минимальная высота окна", "minHeight: 650", "minHeight: 360");
   // Системная рамка окна по настройке devtools/systemToolbar, как в исходном моде.
   indexJs = patch(
     indexJs,

@@ -142,3 +142,39 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+.settings-dialog {
+  max-width: 88rem;
+  max-height: 62rem;
+  overflow-wrap: anywhere;
+}
+.settings-content .settings-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(27rem, 52ch)), 1fr));
+}
+.settings-content button[data-slot="button"]:not(.truncate) {
+  white-space: normal;
+  height: auto;
+  min-height: 2rem;
+  padding-block: .375rem;
+}
+
+.room-panel { overflow-wrap: anywhere; scroll-padding-top: 3.5rem; }
+.room-panel > :not(.room-tab) { flex-shrink: 0; }
+.room-panel button[data-slot="button"] { white-space: normal; height: auto; min-height: 2rem; padding-block: .25rem; }
+@media (max-height: 720px) {
+  .room-panel { gap: .5rem; }
+  .room-panel .room-tab { flex: 1 0 auto; overflow: visible; }
+  .room-tab [role="log"] { max-height: 45vh; flex-basis: 12rem; }
+}
+@media (max-width: 959px) and (prefers-reduced-motion: no-preference) {
+  .room-panel { animation: room-enter 180ms ease-out; }
+}
+@keyframes room-enter { from { transform: translateX(100%); } }
+
+@media (max-width: 489px) {
+  .app-bar { gap: 2px; padding-right: 2px; }
+  .app-bar > button { padding-inline: 4px; }
+}
+@media (max-height: 500px) {
+  .settings-dialog > header { padding-block: .25rem; }
+}

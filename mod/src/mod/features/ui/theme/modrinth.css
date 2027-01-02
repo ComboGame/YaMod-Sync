@@ -370,7 +370,7 @@ html.ymsync-theme [class*="ChangeTimecodeBackground_backgroundProgressbar__"] {
 
 /* ---- главная: «Моя волна» ------------------------------------------------ */
 
-/* У клиента до 768px режимы идут под плеером. Сохраняем его сетку. */
+/* В узком окне режимы открываются поверх плеера. */
 @media (min-width: 768px) {
   html.ymsync-theme [class*="VibePage_root__"][class*="VibePage_bigCardPanel__"] {
     box-sizing: border-box;
@@ -392,6 +392,7 @@ html.ymsync-theme [class*="ChangeTimecodeBackground_backgroundProgressbar__"] {
   }
 }
 html.ymsync-theme [class*="VibePage_meta__"] {
+  padding-inline: min(4%, 2rem);
   flex: 1 1 auto;
   min-width: 0;
   height: 100%;
@@ -401,6 +402,57 @@ html.ymsync-theme [class*="VibePage_meta__"] {
   background: var(--ms-surface-1);
   overflow: hidden;
   isolation: isolate;
+}
+html.ymsync-theme[data-ymx-modes] [class*="VibePage_root__"] {
+  position: relative;
+  display: flex;
+  min-height: 0;
+}
+html.ymsync-theme[data-ymx-modes="closed"] [class*="VibePage_root__"],
+html.ymsync-theme.ymsync-wave-guest [class*="VibePage_root__"] {
+  column-gap: 0;
+}
+html.ymsync-theme[data-ymx-modes="closed"] [class*="VibePage_wheel__"] {
+  flex: 0 0 0%;
+  pointer-events: none;
+  min-width: 0;
+  overflow: clip;
+  visibility: hidden;
+  opacity: 0;
+}
+html.ymsync-theme[data-ymx-modes="overlay"] [class*="VibePage_wheel__"] {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: min(100%, 25rem);
+  height: 100%;
+  z-index: 5;
+  background: var(--ms-surface-3);
+  padding-top: 2.75rem;
+  box-sizing: border-box;
+  overflow: auto;
+  box-shadow: 8px 0 24px #0006;
+}
+#ymx-modes-close { position: absolute; top: .375rem; right: .5rem; z-index: 2; }
+html.ymsync-theme [class*="VibePage_text__"][class*="VibePage_important__"] {
+  font-size: min(var(--dynamic-font-size), 5rem, 12vh);
+  line-height: min(var(--dynamic-line-height), 1.15em);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+@container vibe-page (max-height: 32rem) {
+  html.ymsync-theme [class*="VibePage_meta__"] {
+    --meta-padding-block-start: .5rem;
+    --meta-padding-block-end: .5rem;
+    padding-block: .5rem;
+    overflow-y: auto;
+    justify-content: safe center;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html.ymsync-theme [class*="VibePage_root__"] { transition: column-gap 180ms ease-out; }
+  html.ymsync-theme [class*="VibePage_wheel__"] {
+    transition: flex-basis 180ms ease-out, opacity 160ms, visibility 180ms, transform 300ms ease-out;
+  }
 }
 html.ymsync-theme [class*="MainPage_betaSlot__"] {
   display: none;
@@ -531,6 +583,11 @@ html.ymsync-theme div:has(> input[type="search"][data-test-id]) > div > button:f
 @media (prefers-reduced-motion: reduce) {
   html.ymsync-theme * {
     transition-duration: 0.01ms !important;
+  }
+  /* Даже короткий transition: all задерживает смену отступа на кадр. */
+  html.ymsync-theme :is([class*="CommonLayout_content__"], [class*="VibePage_root__"],
+    [class*="VibePage_wheel__"], [class*="VibePage_meta__"], #ymx-together, [data-test-id="PLAYERBAR_DESKTOP"]) {
+    transition: none !important;
   }
 }
 

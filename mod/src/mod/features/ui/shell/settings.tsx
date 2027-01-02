@@ -99,7 +99,7 @@ function RoomScreen({ sync }: { sync: SyncState }) {
       )}
       <NowPlaying room={room} />
       {notice && <p className="text-muted-foreground text-[13px] leading-snug">{notice[0]!.toUpperCase() + notice.slice(1)}</p>}
-      <div className="grid items-start gap-3 md:grid-cols-2">
+      <div className="settings-grid grid items-start gap-3">
         <WaveCard room={room} />
         <Card>
           <CardTitle title={sync.roomName ?? "Комната"} description={sync.quick ? "По ссылке через Cloudflare" : room.hosting ? `На этом компьютере: ${room.hosting}` : (sync.server ?? undefined)} />
@@ -149,7 +149,7 @@ function PeopleScreen({ sync }: { sync: SyncState }) {
 
 function FeaturesScreen() {
   return (
-    <div className="grid items-start gap-3 min-[1000px]:grid-cols-2">
+    <div className="settings-grid grid items-start gap-3">
       <UncensoredAudio />
       <DiscordRPC />
       <TransitionSettings />
@@ -207,7 +207,7 @@ export function SettingsModal({ screen, devtools }: { screen: SettingsScreen; de
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
+      if (event.key === "Escape" && !event.defaultPrevented && !dialog.current?.querySelector('[aria-expanded="true"][role="combobox"]')) close();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -224,7 +224,7 @@ export function SettingsModal({ screen, devtools }: { screen: SettingsScreen; de
         aria-modal="true"
         aria-labelledby="ymsync-settings-title"
         tabIndex={-1}
-        className="relative flex h-[min(640px,100%)] w-[min(940px,100%)] flex-col overflow-hidden rounded-xl border border-surface-4 bg-surface-2 shadow-[var(--ms-shadow-floating)] outline-none"
+        className="relative flex settings-dialog h-full w-full flex-col overflow-hidden rounded-xl border border-surface-4 bg-surface-2 shadow-[var(--ms-shadow-floating)] outline-none"
       >
         <header className="flex items-center justify-between border-b border-surface-4 px-3 py-3 sm:px-6 sm:py-4">
           <h2 id="ymsync-settings-title" className="text-strong text-2xl font-bold">
@@ -239,8 +239,8 @@ export function SettingsModal({ screen, devtools }: { screen: SettingsScreen; de
             <X className="size-5" />
           </button>
         </header>
-        <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-          <div className="shrink-0 border-b border-surface-4 p-3 sm:hidden">
+        <div className="flex min-h-0 flex-1 flex-col min-[820px]:flex-row">
+          <div className="shrink-0 border-b border-surface-4 p-2 min-[820px]:hidden">
             <select
               value={screen}
               onChange={(event) => openSettings(event.target.value as SettingsScreen)}
@@ -254,7 +254,7 @@ export function SettingsModal({ screen, devtools }: { screen: SettingsScreen; de
               ))}
             </select>
           </div>
-          <nav aria-label="Разделы настроек" className="hidden w-60 shrink-0 flex-col border-r border-surface-4 sm:flex">
+          <nav aria-label="Разделы настроек" className="hidden w-60 shrink-0 flex-col border-r border-surface-4 min-[820px]:flex">
             <div className="flex-1 overflow-y-auto px-3 py-4">
               {GROUPS.map((group) => (
                 <div key={group.title} className="mb-4 last:mb-0">
@@ -287,7 +287,7 @@ export function SettingsModal({ screen, devtools }: { screen: SettingsScreen; de
             </div>
           </nav>
           <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-5">
-            <div ref={content} key={screen}>
+            <div className="settings-content" ref={content} key={screen}>
               <div className="mb-4">
                 <h3 className="text-strong text-xl font-bold">{title}</h3>
                 {text && <p className="text-muted-foreground mt-0.5 text-[13px]">{text}</p>}

@@ -1,3 +1,5 @@
+import { canStartWave, waveOwner } from "~/mod/features/yandex-sync";
+import { HomeModes } from "./home-modes";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import {
   AudioWaveform,
@@ -114,7 +116,7 @@ export function TopBar() {
   const history = useHistoryState();
   const Icon = ICONS[route.section];
   return (
-    <header style={DRAG} className="flex h-[var(--ms-topbar)] items-center gap-1 pr-2 select-none min-[560px]:gap-2">
+    <header style={DRAG} className="app-bar flex h-[var(--ms-topbar)] items-center gap-1 pr-2 select-none min-[560px]:gap-2">
       <button
         type="button"
         onClick={() => {
@@ -127,9 +129,9 @@ export function TopBar() {
         className="flex h-12 px-2 min-[540px]:px-3 gap-2 shrink-0 cursor-pointer items-center justify-center outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft"
       >
         <BrandMark className="size-8 min-[740px]:size-10" />
-        <span className="hidden min-[760px]:block text-strong text-[18px] tracking-tight font-bold">Яндекс Музыка X</span>
+        <span className="hidden min-[1000px]:block text-strong text-[18px] tracking-tight font-bold">Яндекс Музыка X</span>
       </button>
-      <div className="hidden min-[470px]:flex items-center gap-1.5">
+      <div className="hidden min-[640px]:flex items-center gap-1.5">
         <RoundButton label="Назад" onClick={() => history.back && window.history.back()} disabled={!history.back}>
           <ChevronLeft className="size-4" />
         </RoundButton>
@@ -147,6 +149,7 @@ export function TopBar() {
           </>
         )}
       </nav>
+      {route.section === "wave" && (!room || (canStartWave(room) && waveOwner(room) === null)) && <HomeModes together={together} />}
       {wave && (
         <button type="button" style={NO_DRAG} title={`${wave} · Открыть настройки волны`}
           onClick={() => setShell({ together: true, tab: "wave", invite: false })}
@@ -159,15 +162,18 @@ export function TopBar() {
       <div className="min-w-0 flex-1" />
       <button
         type="button"
-        onClick={() => navigate("/search")}
+        onClick={() => {
+          if (innerWidth < 960) setShell({ together: false, invite: false });
+          navigate("/search");
+        }}
         style={NO_DRAG}
         aria-label="Поиск"
-        className="hidden h-8 w-52 shrink-0 cursor-pointer items-center gap-2 rounded-full border border-surface-4 bg-surface-2 px-3 text-[13px] text-muted-foreground transition-colors outline-none hover:border-surface-5 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-brand-soft min-[1150px]:flex"
+        className="flex h-8 min-[1150px]:w-52 shrink-0 cursor-pointer items-center gap-2 rounded-full border border-surface-4 bg-surface-2 px-1.5 min-[1150px]:px-3 text-[13px] text-muted-foreground transition-colors outline-none hover:border-surface-5 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-brand-soft"
       >
         <Search className="size-4" aria-hidden />
-        <span className="truncate whitespace-nowrap">Поиск музыки</span>
+        <span className="hidden min-[1150px]:block truncate whitespace-nowrap">Поиск музыки</span>
       </button>
-      <div className="hidden min-[440px]:contents"><UpdatePill /></div>
+      <div className="hidden min-[600px]:contents"><UpdatePill /></div>
       <button
         type="button"
         style={NO_DRAG}
@@ -177,7 +183,7 @@ export function TopBar() {
         className="flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-brand-soft px-1.5 min-[440px]:px-3 text-sm font-semibold text-brand hover:brightness-125 focus-visible:ring-2 focus-visible:ring-brand"
       >
         <Users className="size-[18px]" />
-        Вместе{count > 0 && <span className="hidden min-[450px]:inline">· {count}</span>}
+        <span className="hidden min-[490px]:inline">Вместе</span>{count > 0 && <span className="hidden min-[520px]:inline">· {count}</span>}
       </button>
       <button
         type="button"

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, Copy, LoaderCircle, LogOut, UserPlus, X } from "lucide-react";
 import { Button } from "@ui/components/ui/button";
 import { JoinForm } from "@ui/components/sync/join-form";
@@ -11,6 +11,8 @@ import { WaveCard } from "@ui/components/sync/wave-card";
 import { SyncDot, syncState } from "@ui/components/sync/now-playing";
 import { useSync } from "@ui/hooks/use-sync";
 import { dismissInvite, disconnect, type SyncState } from "~/mod/features/yandex-sync";
+import { panelLayout } from "./layout";
+import { useAppearance, change } from "./appearance";
 import { FixedHost } from "./fixed-host";
 import { getShell, setShell, useShell } from "./shell-state";
 import { roomDetails } from "./room-details";
@@ -98,7 +100,7 @@ function Connected({ sync }: { sync: SyncState }) {
       </div>
       {collection && tab === "queue" && <ViewSwitch active={playlist} labels={["Сейчас играет", "Общий плейлист"]} change={(on) => { setShell({ invite: false }); setPlaylist(on); }} />}
       {collection && tab === "history" && <ViewSwitch active={stats} labels={["Недавние", "Статистика"]} change={setStats} />}
-      <div className="min-h-32 flex-1 overflow-y-auto overscroll-contain" inert={sync.session !== "connected"} key={tab + playlist + stats}>
+      <div className="room-tab min-h-48 flex-1 overflow-y-auto" inert={sync.session !== "connected"} key={tab + playlist + stats}>
         {tab === "queue" && (collection && playlist ? <SharedList room={room} data={collection} /> : <>
           {room.feed && <Suggestions room={room} />}
           {room.queue.length ? <QueueList room={room} /> :
@@ -116,6 +118,54 @@ function Connected({ sync }: { sync: SyncState }) {
       </div>
     </>
   );
+}
+
+function PanelWidth() {
+  const look = useAppearance();
+  const [viewport, setViewport] = useState(innerWidth);
+  const [preview, setPreview] = useState<number>();
+  const start = useRef(0);
+  const { min, max, width } = panelLayout(viewport, look.wide, preview ?? look.width);
+  useLayoutEffect(() => {
+    const resize = () => setViewport(innerWidth);
+    window.addEventListener("resize", resize);
+    return () => {
+      window.removeEventListener("resize", resize);
+      document.documentElement.style.removeProperty("--ymx-panel");
+    };
+  }, []);
+  useLayoutEffect(() => {
+    document.documentElement.style.setProperty("--ymx-panel", width + "px");
+  }, [width]);
+  const clamp = (value: number) => Math.round(Math.max(min, Math.min(max, value)));
+  return <div role="separator" aria-orientation="vertical" aria-label="Ширина панели Вместе"
+    title="Перетащите или используйте стрелки. Двойной щелчок или Enter — сброс."
+    tabIndex={0} aria-valuenow={width} aria-valuemin={min} aria-valuemax={max}
+    className="absolute inset-y-0 left-0 z-10 w-2 touch-none cursor-ew-resize hover:bg-brand-soft focus-visible:bg-brand outline-none"
+    onDoubleClick={() => change({ width: undefined })}
+    onPointerDown={(event) => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      start.current = event.clientX + width;
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }}
+    onPointerMove={(event) => {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) setPreview(clamp(start.current - event.clientX));
+    }}
+    onPointerUp={(event) => {
+      if (preview != null) change({ width: clamp(start.current - event.clientX) });
+      setPreview(undefined);
+    }}
+    onLostPointerCapture={() => setPreview(undefined)}
+    onKeyDown={(event) => {
+      const keys: Record<string, number | undefined> = {
+        ArrowLeft: width + 16, ArrowRight: width - 16, Home: min, End: max, Enter: undefined,
+      };
+      if (!Object.hasOwn(keys, event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const next = keys[event.key];
+      change({ width: next == null ? undefined : clamp(next) });
+    }} />;
 }
 
 export function Together() {
@@ -140,8 +190,9 @@ export function Together() {
   }, []);
   return (
     <FixedHost id="ymx-together" style={{ top: "var(--ms-topbar)", right: "0", bottom: "0", width: "min(100vw, var(--ymx-panel))", zIndex: "701" }}>
-      <aside className="absolute inset-0 flex flex-col gap-4 overflow-y-auto border-l border-t border-surface-5 bg-surface-3 p-5" aria-label="Слушать вместе">
-        <div className="flex shrink-0 items-center justify-between gap-2">
+      <PanelWidth />
+      <aside className="room-panel absolute inset-0 flex flex-col gap-3 overflow-y-auto border-l border-t border-surface-5 bg-surface-3 px-3 pb-3" aria-label="Слушать вместе">
+        <div className="sticky top-0 z-[2] flex shrink-0 items-center justify-between gap-2 bg-surface-3 py-2">
           <h2 className="min-w-0 truncate text-2xl font-bold tracking-tight text-strong">{connected ? sync.roomName || "Комната" : "Слушать вместе"}</h2>
           <Button size="icon-sm" variant="ghost" aria-label="Свернуть комнату" onClick={() => setShell({ together: false, invite: false })}><X /></Button>
         </div>

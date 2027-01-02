@@ -7,7 +7,7 @@ export function Card(props: { children: ReactNode; className?: string; tone?: "p
   return (
     <section
       className={cn(
-        "rounded-lg border border-surface-4 p-4 shadow-[var(--ms-shadow-card)]",
+        "min-w-0 rounded-lg border border-surface-4 p-4 shadow-[var(--ms-shadow-card)]",
         props.tone === "brand" ? "bg-surface-3 bg-[image:var(--ms-brand-gradient)]" : "bg-surface-3",
         props.className,
       )}
@@ -43,12 +43,12 @@ export function PanelSection(props: { title: string; description?: string; child
 /** Строка настройки: что это и что меняет — слева, переключатель или поле — справа. */
 export function SettingRow(props: { title: string; hint?: string; htmlFor?: string; children: ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-4 border-t border-surface-4 py-3 first:border-t-0 first:pt-0 last:pb-0">
-      <label htmlFor={props.htmlFor} className="flex min-w-0 cursor-pointer flex-col">
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-surface-4 py-3 first:border-t-0 first:pt-0 last:pb-0">
+      <label htmlFor={props.htmlFor} className="flex min-w-0 flex-[1_1_14rem] cursor-pointer flex-col">
         <span className="text-strong text-sm">{props.title}</span>
         {props.hint && <span className="text-muted-foreground text-[13px] leading-snug">{props.hint}</span>}
       </label>
-      <div className="shrink-0">{props.children}</div>
+      <div className="min-w-0 max-w-full">{props.children}</div>
     </div>
   );
 }
